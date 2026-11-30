@@ -1,8 +1,16 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { z } from "zod";
 import type { Tool, ToolResult } from "./types.js";
 
 const DEFAULT_TIMEOUT_MS = 60000;
+/** Lines of command output the model sees; errors are usually at the end. */
+export const MAX_OUTPUT_LINES = 2000;
+/** Byte cap on the same output, for very long lines such as minified code. */
+export const MAX_OUTPUT_BYTES = 50 * 1024;
 
 const READ_ONLY_COMMANDS = new Set([
 	"git status",
@@ -275,7 +283,35 @@ function formatOutput(stdout: string, stderr: string): string {
 		parts.push(`[stderr]\n${stderr.trim()}`);
 	}
 
-	return parts.join("\n\n") || "(no output)";
+	return truncateOutput(parts.join("\n\n") || "(no output)");
+}
+
+/**
+ * Keep the end of the output, at most MAX_OUTPUT_LINES lines and
+ * MAX_OUTPUT_BYTES bytes, so a long test or build log does not fill the
+ * context. The full output goes to a file the model can grep or read.
+ */
+function truncateOutput(output: string): string {
+	const totalLines = output.split("\n").length;
+	const totalBytes = Buffer.byteLength(output);
+	if (totalLines <= MAX_OUTPUT_LINES && totalBytes <= MAX_OUTPUT_BYTES) return output;
+
+	const dir = join(tmpdir(), "tiny-agent");
+	const logPath = join(dir, `bash-${randomUUID()}.log`);
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(logPath, output, { mode: 0o600 });
+
+	let kept = output.split("\n").slice(-MAX_OUTPUT_LINES).join("\n");
+	if (Buffer.byteLength(kept) > MAX_OUTPUT_BYTES) {
+		// A cut inside a multi-byte character decodes to U+FFFD; drop it.
+		kept = Buffer.from(kept)
+			.subarray(-MAX_OUTPUT_BYTES)
+			.toString("utf-8")
+			.replace(/^\uFFFD+/, "");
+	}
+	const keptLines = kept.split("\n").length;
+	const note = `[Output truncated: showing the last ${keptLines} of ${totalLines} lines (${Math.ceil(Buffer.byteLength(kept) / 1024)} of ${Math.ceil(totalBytes / 1024)} KB). Full output: ${logPath}]`;
+	return `${note}\n${kept}`;
 }
 
 export const bashTools: Tool[] = [bashTool];

@@ -1,5 +1,38 @@
 import { describe, expect, it } from "bun:test";
-import { isDestructiveCommand } from "../../src/tools/bash-tool.js";
+import { readFileSync, rmSync } from "node:fs";
+import { bashTool, isDestructiveCommand, MAX_OUTPUT_BYTES, MAX_OUTPUT_LINES } from "../../src/tools/bash-tool.js";
+
+describe("bashTool output", () => {
+	it("keeps the last lines and saves the full output to a file", async () => {
+		const total = MAX_OUTPUT_LINES + 500;
+		const result = await bashTool.execute({ command: `seq 1 ${total}` });
+		const [note, ...shown] = (result.output ?? "").split("\n");
+		const logPath = note?.match(/Full output: (.+)\]$/)?.[1] ?? "";
+
+		expect(shown).toHaveLength(MAX_OUTPUT_LINES);
+		expect(shown[0]).toBe("501");
+		expect(shown.at(-1)).toBe(String(total));
+		expect(readFileSync(logPath, "utf-8").split("\n")).toHaveLength(total);
+		rmSync(logPath);
+	});
+
+	it("caps the bytes of a single very long line", async () => {
+		const total = MAX_OUTPUT_BYTES * 2;
+		const result = await bashTool.execute({ command: `head -c ${total} /dev/zero | tr '\\0' x; echo; echo END` });
+		const [note, ...shown] = (result.output ?? "").split("\n");
+		const logPath = note?.match(/Full output: (.+)\]$/)?.[1] ?? "";
+
+		expect(Buffer.byteLength(shown.join("\n"))).toBe(MAX_OUTPUT_BYTES);
+		expect(shown.at(-1)).toBe("END");
+		expect(readFileSync(logPath, "utf-8").length).toBe(total + "\nEND".length);
+		rmSync(logPath);
+	});
+
+	it("returns short output unchanged", async () => {
+		const result = await bashTool.execute({ command: "seq 1 3" });
+		expect(result.output).toBe("1\n2\n3");
+	});
+});
 
 describe("isDestructiveCommand()", () => {
 	describe("read-only commands (safe)", () => {
