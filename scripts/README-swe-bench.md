@@ -171,7 +171,6 @@ The workflow has three jobs:
    - `ANTHROPIC_API_KEY`
    - `OPENAI_API_KEY`
    - `OPENCODE_API_KEY`
-   - `ZAI_API_KEY`
    The workflow writes only providers with configured secrets to its temporary
    CI config and references each key with `${VAR}` environment interpolation.
 4. Create a repo **label** named exactly **`benchmark`** (Issues → Labels →

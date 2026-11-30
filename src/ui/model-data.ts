@@ -16,11 +16,6 @@ export interface ProviderModels {
 	openrouter: ModelPickerItem[];
 	opencode: ModelPickerItem[];
 	opencodeGo: ModelPickerItem[];
-	zai: ModelPickerItem[];
-	zaiCodingPlan: ModelPickerItem[];
-	qwencloud: ModelPickerItem[];
-	commandcode: ModelPickerItem[];
-	clinepass: ModelPickerItem[];
 }
 
 export interface EnabledProviders {
@@ -31,11 +26,6 @@ export interface EnabledProviders {
 	openrouter?: boolean;
 	opencode?: boolean;
 	opencodeGo?: boolean;
-	zai?: boolean;
-	zaiCodingPlan?: boolean;
-	qwencloud?: boolean;
-	commandcode?: boolean;
-	clinepass?: boolean;
 }
 
 export const PROVIDER_NAMES: Record<string, string> = {
@@ -46,11 +36,6 @@ export const PROVIDER_NAMES: Record<string, string> = {
 	openrouter: "OpenRouter",
 	opencode: "OpenCode",
 	opencodeGo: "OpenCode Go",
-	zai: "Zai (Zhipu AI)",
-	zaiCodingPlan: "Z.AI Coding Plan",
-	qwencloud: "QwenCloud",
-	commandcode: "Command Code",
-	clinepass: "ClinePass",
 };
 
 const PROVIDER_MODELS: ProviderModels = {
@@ -106,11 +91,6 @@ export function getEnabledProviders(providers: Record<string, unknown>): Enabled
 		openrouter: !!providers.openrouter,
 		opencode: !!providers.opencode,
 		opencodeGo: !!providers.opencodeGo,
-		zai: !!providers.zai,
-		zaiCodingPlan: !!providers.zaiCodingPlan,
-		qwencloud: !!providers.qwencloud,
-		commandcode: !!providers.commandcode,
-		clinepass: !!providers.clinepass,
 	};
 }
 
@@ -120,17 +100,12 @@ export function getEnabledProviders(providers: Record<string, unknown>): Enabled
  * like "Ollama (Local)" for the model picker UI).
  */
 const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
-	qwencloud: "QwenCloud",
-	commandcode: "Command Code",
-	clinepass: "ClinePass",
 	opencodeGo: "OpenCode Go",
 	opencode: "OpenCode",
-	zaiCodingPlan: "Z.AI Coding Plan",
 	openai: "OpenAI",
 	anthropic: "Anthropic",
 	ollamaCloud: "Ollama (Cloud)",
 	ollama: "Ollama",
-	zai: "Zai",
 	openrouter: "OpenRouter",
 };
 

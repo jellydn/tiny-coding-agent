@@ -59,7 +59,6 @@ Key properties:
 | **Anthropic** | ❌ No equivalent | Relies on prompt caching instead |
 | **OpenRouter** | ❌ Transparent proxy | Passes through to underlying provider |
 | **OpenCode** | ❌ Provider-agnostic proxy | No server-side conversation storage |
-| **Z.AI** | ❓Unknown | OpenAI-compatible, unknown if Responses API supported |
 | **QwenCloud** | ❓Unknown | OpenAI-compatible, unknown if Responses API supported |
 | **Ollama** | ❌ Local inference | No server-side storage |
 
@@ -206,7 +205,7 @@ After compaction:
 - Adds a second streaming code path in `OpenAIProvider` (Responses API vs Chat Completions)
 - Two different message formats to manage (full vs incremental)
 - Different tool-call semantics in Responses API
-- Only benefits OpenAI (and possibly Z.AI/QwenCloud)
+- Only benefits OpenAI (and possibly QwenCloud)
 - Token billing unchanged — no cost savings
 - Testing complexity doubles (need to test both paths)
 

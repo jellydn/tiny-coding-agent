@@ -1,16 +1,4 @@
-export type ProviderType =
-	| "openai"
-	| "anthropic"
-	| "ollama"
-	| "ollamaCloud"
-	| "openrouter"
-	| "opencode"
-	| "zai"
-	| "zaiCodingPlan"
-	| "opencodeGo"
-	| "clinepass"
-	| "qwencloud"
-	| "commandcode";
+export type ProviderType = "openai" | "anthropic" | "ollama" | "ollamaCloud" | "openrouter" | "opencode" | "opencodeGo";
 
 export interface ModelEntry {
 	provider: ProviderType;
@@ -105,46 +93,6 @@ const MODEL_DATABASE: ModelEntry[] = [
 		supportsTools: true,
 		contextWindow: 200000,
 		maxOutputTokens: 8192,
-	},
-	{
-		provider: "zaiCodingPlan",
-		patterns: ["^zai-coding-plan/"],
-		supportsThinking: true,
-		supportsTools: true,
-		contextWindow: 200000,
-		maxOutputTokens: 8192,
-	},
-	{
-		provider: "zai",
-		patterns: ["^glm-", "^zhipu/"],
-		supportsThinking: true,
-		supportsTools: true,
-		contextWindow: 200000,
-		maxOutputTokens: 8192,
-	},
-	{
-		provider: "clinepass",
-		patterns: ["^cline-pass/"],
-		supportsThinking: true,
-		supportsTools: true,
-		contextWindow: 128000,
-		maxOutputTokens: 8192,
-	},
-	{
-		provider: "commandcode",
-		patterns: ["^commandcode/"],
-		supportsThinking: true,
-		supportsTools: true,
-		contextWindow: 200000,
-		maxOutputTokens: 8192,
-	},
-	{
-		provider: "qwencloud",
-		patterns: ["^qw/"],
-		supportsThinking: true,
-		supportsTools: true,
-		contextWindow: 262144,
-		maxOutputTokens: 131072,
 	},
 	{
 		provider: "ollama",

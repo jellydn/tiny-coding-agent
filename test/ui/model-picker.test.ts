@@ -7,7 +7,6 @@ describe("getModelsForProviders", () => {
 	it("should list models for every provider and route each one back to it", () => {
 		const providers = Object.keys(PROVIDER_NAMES) as ProviderType[];
 		expect(providers).toContain("opencodeGo");
-		expect(providers).toContain("zaiCodingPlan");
 
 		for (const provider of providers) {
 			const ids = getModelsForProviders({ [provider]: true }).map((m) => m.id);
@@ -31,9 +30,6 @@ describe("getModelsForProviders", () => {
 			ollamaCloud: false,
 			openrouter: false,
 			opencode: false,
-			zai: false,
-			qwencloud: false,
-			clinepass: false,
 		});
 		expect(models).toHaveLength(0);
 	});

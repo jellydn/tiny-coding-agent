@@ -36,7 +36,7 @@ function groupModelsByProvider(models: ModelPickerItem[]): Map<string, ModelPick
 			provider = "ollamaCloud";
 		}
 		// Local Ollama models always go to ollama provider, regardless of name pattern
-		// This prevents GLM models installed in Ollama from being classified as zai
+		// This prevents GLM models installed in Ollama from being classified by name pattern
 		else if (model.source === "ollama-local") {
 			provider = "ollama";
 		} else {

@@ -73,7 +73,7 @@ COMMANDS:
 
 OPTIONS:
     --model <model>                    Override default model
-    --provider <provider>              Override provider (openai|anthropic|ollama|openrouter|opencode|opencodeGo|zai|zaiCodingPlan|clinepass|qwencloud|commandcode)
+    --provider <provider>              Override provider (openai|anthropic|ollama|openrouter|opencode|opencodeGo)
     --verbose, -v                      Enable verbose logging
     --save                             Save conversation to file
     --no-memory                        Disable memory (enabled by default)

@@ -27,14 +27,6 @@ function containsSensitivePattern(key: string): boolean {
 	return SENSITIVE_KEY_PATTERNS.some((pattern) => pattern.test(key));
 }
 
-/**
- * Provider-specific env vars allowed outside the prefix-based whitelist.
- * Each entry is matched exactly (no prefix), so a future addition requires
- * an explicit `ALLOWED_PROVIDER_ENV_VARS` row rather than a blanket prefix
- * that would whitelisten unrelated env vars.
- */
-const ALLOWED_PROVIDER_ENV_VARS: readonly string[] = ["CLINE_API_KEY", "CLINEPASS_API_KEY", "CMD_API_KEY"];
-
 // ─── Env-var interpolation ──────────────────────────────────────────────────
 
 /**
@@ -51,9 +43,7 @@ function interpolateEnvVars(value: string, keyPath: string = ""): string {
 			envVar.startsWith("AWS") ||
 			envVar.startsWith("OLLAMA") ||
 			envVar.startsWith("OPENROUTER") ||
-			envVar.startsWith("OPENCODE") ||
-			envVar.startsWith("ZAI") ||
-			ALLOWED_PROVIDER_ENV_VARS.includes(envVar);
+			envVar.startsWith("OPENCODE");
 
 		if (!isWhitelistedProvider && containsSensitivePattern(keyPath)) {
 			console.warn(

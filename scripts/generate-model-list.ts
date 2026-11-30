@@ -78,19 +78,6 @@ const SOURCES: Source[] = [
 		markFree: true,
 		chatCompletionsOnly: true,
 	},
-	{ key: "zai", catalog: "zai", toId: (id) => id, markFree: true },
-	{ key: "zaiCodingPlan", catalog: "zai-coding-plan", toId: (id) => `zai-coding-plan/${id}` },
-	{ key: "qwencloud", catalog: "alibaba-token-plan", toId: (id) => `qw/${id}` },
-	// Claude models are served only on /messages, so keep chat/completions models.
-	{
-		key: "commandcode",
-		catalog: "commandcode",
-		toId: (id) => `commandcode/${id}`,
-		markFree: true,
-		chatCompletionsOnly: true,
-	},
-	// ClinePass catalog ids already carry the `cline-pass/` prefix.
-	{ key: "clinepass", catalog: "cline-pass", toId: (id) => id, listAll: true },
 ];
 
 function isUsable(id: string, model: CatalogModel, provider: CatalogProvider, source: Source): boolean {

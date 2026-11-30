@@ -114,7 +114,7 @@ export interface CapabilitiesFallbackOptions {
  * first, then falling back to the supplied defaults.
  *
  * This is the common getCapabilities() pattern used by AnthropicProvider,
- * OpenAIProvider, ZaiProvider, and OpenRouterProvider — all four have
+ * OpenAIProvider, and OpenRouterProvider — all three have
  * identical caching + catalog-lookup + fallback logic.
  *
  * @returns The catalog entry when found, or a fallback object constructed

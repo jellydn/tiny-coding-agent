@@ -13,7 +13,6 @@ const PROVIDER_MAP: Record<string, string> = {
 	ollama: "ollama",
 	ollamaCloud: "ollama",
 	openrouter: "openrouter",
-	zai: "zai",
 };
 
 export function getModelCapabilitiesFromCatalog(model: string, providerType: string): ModelsDevCapabilities | null {
@@ -31,7 +30,7 @@ export function getModelCapabilitiesFromCatalog(model: string, providerType: str
 	// Try exact match first
 	let modelData = provider.models[model];
 
-	// If not found, try without provider prefix (e.g., "glm-4.5-flash" from "zai/glm-4.5-flash")
+	// If not found, try without provider prefix (e.g., "gpt-4o" from "openai/gpt-4o")
 	if (!modelData && model.includes("/")) {
 		const modelWithoutPrefix = model.split("/").pop();
 		if (modelWithoutPrefix) {

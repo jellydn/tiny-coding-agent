@@ -1,7 +1,6 @@
 import type { Config } from "../../config/schema.js";
 import { AnthropicProvider } from "../../providers/anthropic.js";
 import type { ModelCapabilities } from "../../providers/capabilities.js";
-import { COMMANDCODE_BASE_URL, CommandCodeProvider } from "../../providers/commandcode.js";
 import { OllamaProvider } from "../../providers/ollama.js";
 import { OllamaCloudProvider } from "../../providers/ollama-cloud.js";
 import { OpenAIProvider } from "../../providers/openai.js";
@@ -12,7 +11,6 @@ import {
 	OpenCodeProvider,
 } from "../../providers/opencode.js";
 import { OpenRouterProvider } from "../../providers/openrouter.js";
-import { ZaiCodingPlanProvider, ZaiProvider } from "../../providers/zai.js";
 import { createLLMClient, setupTools } from "../shared.js";
 
 interface StatusHandlerOptions {
@@ -55,17 +53,6 @@ export async function handleStatus(config: Config, options: StatusHandlerOptions
 		if (llmClient instanceof OpenCodeProvider) {
 			const baseUrl = config.providers.opencode?.baseUrl ?? OPENCODE_BASE_URL;
 			return `OpenCode (${baseUrl})`;
-		}
-		if (llmClient instanceof ZaiCodingPlanProvider) {
-			const baseUrl = config.providers.zaiCodingPlan?.baseUrl ?? "https://api.z.ai/api/coding/paas/v4/";
-			return `Z.AI Coding Plan (${baseUrl})`;
-		}
-		if (llmClient instanceof ZaiProvider) {
-			const baseUrl = config.providers.zai?.baseUrl ?? "https://api.z.ai/api/paas/v4/";
-			return `Z.AI (${baseUrl})`;
-		}
-		if (llmClient instanceof CommandCodeProvider) {
-			return `Command Code (${config.providers.commandcode?.baseUrl ?? COMMANDCODE_BASE_URL})`;
 		}
 		return "Unknown";
 	})();

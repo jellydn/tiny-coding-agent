@@ -45,7 +45,6 @@ Tiktoken
 LOGNAME
 CTYPE
 mistralai
-zhipu
 reflog
 oneline
 globstars
@@ -56,8 +55,6 @@ typescriptlang
 stackoverflow
 apos
 TAVILY
-Zhipu
-Zhipu's
 sandboxing
 mdel
 thnk

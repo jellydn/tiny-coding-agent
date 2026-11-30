@@ -121,7 +121,7 @@ export async function createLLMClient(config: Config, options: CliOptions): Prom
 
 	return createProvider({
 		model,
-		provider: provider as undefined | "openai" | "anthropic" | "ollama" | "openrouter" | "opencode" | "zai",
+		provider: provider as undefined | "openai" | "anthropic" | "ollama" | "openrouter" | "opencode",
 		providers: config.providers,
 	});
 }

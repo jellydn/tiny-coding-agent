@@ -12,7 +12,7 @@ A lightweight, extensible coding agent built in TypeScript that helps developers
 
 - **Rich Terminal UI**: Ink-powered CLI with components for messages, spinners, and tool output
 - **TTY Detection**: Automatically adapts to terminal capabilities with plain text fallback
-- **Multi-Provider LLM Support**: Works with OpenAI, Anthropic, Ollama, OpenRouter, OpenCode, OpenCode Go, Z.AI, Z.AI Coding Plan, ClinePass, QwenCloud, and Command Code
+- **Multi-Provider LLM Support**: Works with OpenAI, Anthropic, Ollama, OpenRouter, OpenCode, and OpenCode Go
 - **MCP Client Integration**: Connect to Model Context Protocol servers for extended capabilities
 - **Built-in Tools**: File operations, bash execution, grep, glob, and web search
 - **Memory System**: User-initiated persistent storage with relevance-based retrieval
@@ -74,16 +74,14 @@ tiny-agent login            # Interactive provider picker (recommended for first
 tiny-agent login openai     # Connect OpenAI directly
 tiny-agent login anthropic  # Connect Anthropic directly
 tiny-agent login ollama     # Configure local Ollama (no API key needed)
-tiny-agent login qwencloud # Connect QwenCloud directly
 tiny-agent login opencodeGo    # Connect the OpenCode Go subscription
-tiny-agent login zaiCodingPlan # Connect the Z.AI Coding Plan subscription
 tiny-agent login status     # Show which providers are connected
 ```
 
 **What it does:**
 
 1. Shows your current provider connection status.
-2. Lets you pick a provider (OpenAI, Anthropic, Ollama, OpenRouter, OpenCode, OpenCode Go, Z.AI, Z.AI Coding Plan, ClinePass, QwenCloud, Command Code).
+2. Lets you pick a provider (OpenAI, Anthropic, Ollama, OpenRouter, OpenCode, OpenCode Go).
 3. Prompts for your API key with **masked input** (typed characters show as `*`).
 4. Saves the key to `~/.tiny-agent/config.yaml` and suggests a default model for that provider.
 
@@ -96,10 +94,6 @@ Get an API key from your provider:
 | OpenRouter | <https://openrouter.ai/keys>                     |
 | OpenCode   | <https://opencode.ai>                            |
 | OpenCode Go | <https://opencode.ai/go> (subscription; uses your OpenCode key) |
-| Z.AI       | <https://open.bigmodel.cn/usercenter/apikeys>    |
-| Z.AI Coding Plan | <https://z.ai/manage-apikey/apikey-list> (subscription) |
-| ClinePass  | <https://cline.bot>                              |
-| QwenCloud  | <https://home.qwencloud.com> (requires Token Plan) |
 | Ollama     | No key needed — runs locally. Install from <https://ollama.com> |
 
 > **Tip:** For better security, store the key in an environment variable instead of the config file. After running `login`, replace `apiKey: sk-...` with `apiKey: ${OPENAI_API_KEY}` and `export OPENAI_API_KEY=your-key` in your shell profile.
@@ -183,7 +177,7 @@ brew untap jellydn/tap
 
 A default config is automatically created on first run with:
 
-- **Suggested Model**: GLM 4.7 (requires Zai API key) or Kimi 2.5 free from OpenCode (requires OpenCode Zen API key)
+- **Suggested Model**: Kimi 2.5 free from OpenCode (requires OpenCode Zen API key)
 - **Local Fallback**: Ollama configured for local models
 - **Context7 MCP**: Up-to-date library documentation (no API key needed)
 - **All Tools**: Enabled by default (can be disabled in config)
@@ -326,39 +320,6 @@ providers:
     apiKey: ${OLLAMA_API_KEY}
 ```
 
-### QwenCloud (Token Plan)
-
-[QwenCloud](https://home.qwencloud.com) provides an OpenAI-compatible API for Qwen3.x, DeepSeek V4, and GLM-5.2 models behind a static API key (requires a Token Plan subscription).
-
-```bash
-# Get API key from https://home.qwencloud.com
-export QWENCLOUD_API_KEY="your-api-key"
-```
-
-**Config:**
-
-```yaml
-providers:
-  qwencloud:
-    apiKey: ${QWENCLOUD_API_KEY}
-```
-
-**Available models** (use the `qw/` prefix):
-
-- `qw/glm-5.2` - GLM-5.2 (200K context)
-- `qw/qwen3.8-max-preview` - Qwen3.8 Max Preview (262K, reasoning)
-- `qw/qwen3.7-plus` - Qwen3.7 Plus (1M context, reasoning + vision)
-- `qw/qwen3.7-max` - Qwen3.7 Max (262K, reasoning)
-- `qw/qwen3.6-flash` - Qwen3.6 Flash (131K, fast + vision)
-- `qw/deepseek-v4-pro` - DeepSeek V4 Pro (1M context, reasoning)
-
-**Usage:**
-
-```bash
-tiny-agent --model qw/glm-5.2 "fix this bug"
-tiny-agent --model qw/qwen3.8-max-preview "write a function"
-```
-
 ### OpenCode Zen
 
 [OpenCode Zen](https://opencode.ai/zen) provides curated, tested models for coding agents.
@@ -398,52 +359,6 @@ providers:
 ```bash
 tiny-agent --model opencode-go/kimi-k3.1-pro "fix this bug"
 ```
-
-### Z.AI Coding Plan (subscription)
-
-The [Z.AI Coding Plan](https://docs.z.ai/devpack/overview) serves GLM models on its own endpoint. Use your Z.AI API key and the `zai-coding-plan/` model prefix.
-
-```yaml
-providers:
-  zaiCodingPlan:
-    apiKey: ${ZAI_API_KEY}
-```
-
-```bash
-tiny-agent --model zai-coding-plan/glm-5.4 "fix this bug"
-```
-
-### ClinePass (subscription)
-
-[ClinePass](https://docs.cline.bot/getting-started/clinepass) ($9.99/mo) gives access to a curated set of open coding models through the Cline API. Create a key at [app.cline.bot](https://app.cline.bot) under **Settings > API Keys** and use the `cline-pass/` model prefix.
-
-```yaml
-providers:
-  clinepass:
-    apiKey: ${CLINE_API_KEY}
-```
-
-```bash
-tiny-agent --model cline-pass/deepseek-v4.1-flash "fix this bug"
-```
-
-The picker lists every model in the ClinePass catalog, not only the newest ones.
-
-### Command Code
-
-[Command Code](https://commandcode.ai/docs/provider) serves its models over an OpenAI-compatible Provider API. Create a key in Command Code Studio and use the `commandcode/` model prefix.
-
-```yaml
-providers:
-  commandcode:
-    apiKey: ${CMD_API_KEY}
-```
-
-```bash
-tiny-agent --model commandcode/deepseek/deepseek-v4.1-flash "fix this bug"
-```
-
-On the **Go ($1/mo)** plan, API requests are paid from credits, not from the Go allowance. Without credits, requests fail with `403 upgrade_required`. GOAT and higher plans include API access. Claude models are served only on Anthropic `/messages`, so the picker does not list them.
 
 ### Model picker list
 
@@ -502,7 +417,7 @@ tiny-agent mcp add myserver npx -y @org/mcp-server
 | Option              | Description                                             |
 | ------------------- | ------------------------------------------------------- |
 | `--model <name>`    | Override default model                                  |
-| `--provider <name>` | Override provider (openai\|anthropic\|ollama\|openrouter\|opencode\|opencodeGo\|zai\|zaiCodingPlan\|clinepass\|qwencloud\|commandcode) |
+| `--provider <name>` | Override provider (openai\|anthropic\|ollama\|openrouter\|opencode\|opencodeGo) |
 | `--json`            | Output in JSON format (for programmatic consumption)    |
 | `--verbose, -v`     | Enable verbose logging                                  |
 | `--save`            | Save conversation to file                               |

@@ -22,11 +22,10 @@ The user prompt listed `OpenRouterProvider`, `ClinePassProvider`, and "any other
 | --- | --- | --- | --- | --- |
 | `OpenRouterProvider` | yes | yes (models.dev "openrouter") | yes | **yes** |
 | `ClinePassProvider` | yes | yes (hardcoded `CLINEPASS_MODEL_CAPABILITIES`) | yes | **yes** |
-| `ZaiProvider` | yes | yes (models.dev "zai" + hardcoded GLM-4.x map) | yes | **yes** |
 | `OpenCodeProvider` | yes | no (it strips an `opencode/` prefix and delegates to super) | no | no — different abstraction |
 | `OllamaCloudProvider` | no (uses `OllamaProvider` via composition) | no (no capability override) | no | no — different base class |
 
-Three providers qualify. The base class would be exercised by `OpenRouterProvider`, `ClinePassProvider`, and `ZaiProvider`.
+Two providers qualify. The base class would be exercised by `OpenRouterProvider` and `ClinePassProvider`. (`ZaiProvider` also qualified when this ADR was written; it has since been removed, and the numbers below no longer count it.)
 
 ## Calculation
 
@@ -36,17 +35,16 @@ Per-provider class-body LOC (excluding interface declarations, config interfaces
 | --- | --- | --- | --- | --- |
 | `OpenRouterProvider` | 18 | 12 | 4 | 8 |
 | `ClinePassProvider` | 22 | 12 | 3 | 9 |
-| `ZaiProvider` | 31 | 25 | 16 | 9 |
-| **Total** | **71** | | | **26** |
+| **Total** | **40** | | | **17** |
 
 LOC counts above **exclude** JSDoc comments, blank lines, and the `ClinePassProvider.getResolvedBaseUrl()` method (which is testing scaffolding shipped in commit `867f013`). They **include** the class declaration, the constructor body, and the `getCapabilities` body. The rule is rendered explicitly so a future engineer re-evaluating the threshold can count the same way.
 
 A `GatewayOpenAIProvider` base class implementing the cache + abstract `resolveCapabilities` + super fallback, plus a constructor that accepts the base URL, is ~14 lines including imports and exports.
 
-**Net savings:** 26 − 14 = **12 lines**.
-**Saved fraction of provider LOC:** 12 / 71 ≈ **17%**.
+**Net savings:** 17 − 14 = **3 lines**.
+**Saved fraction of provider LOC:** 3 / 40 ≈ **8%**.
 **Threshold:** 30%.
-**Verdict:** 17% < 30% → do not extract.
+**Verdict:** 8% < 30% → do not extract.
 
 ### Why 30%?
 

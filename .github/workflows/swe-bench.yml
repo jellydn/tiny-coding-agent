@@ -137,7 +137,6 @@ jobs:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-      ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
       TINY_AGENT_MODEL: ${{ needs.prepare.outputs.model }}
     steps:
       - uses: actions/checkout@v7
@@ -205,8 +204,6 @@ jobs:
             DEFAULT_MODEL="gpt-4o@openai"
           elif [[ -n "${OPENCODE_API_KEY:-}" ]]; then
             DEFAULT_MODEL="claude-sonnet-4@opencode"
-          elif [[ -n "${ZAI_API_KEY:-}" ]]; then
-            DEFAULT_MODEL="glm-4.7@zai"
           else
             DEFAULT_MODEL="claude-sonnet-4@anthropic"
           fi
@@ -232,10 +229,6 @@ jobs:
               echo "  opencode:"
               echo "    apiKey: \${OPENCODE_API_KEY}"
             fi
-            if [[ -n "${ZAI_API_KEY:-}" ]]; then
-              echo "  zai:"
-              echo "    apiKey: \${ZAI_API_KEY}"
-            fi
           } > "$CONFIG"
 
           echo "Wrote config (keys redacted):"
@@ -245,8 +238,8 @@ jobs:
         if: needs.prepare.outputs.dry_run != 'true'
         run: |
           set -euo pipefail
-          if [[ -z "${OPENROUTER_API_KEY:-}${ANTHROPIC_API_KEY:-}${OPENAI_API_KEY:-}${OPENCODE_API_KEY:-}${ZAI_API_KEY:-}" ]]; then
-            echo "::error::No provider API key secret found. Configure at least one of OPENROUTER_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENCODE_API_KEY, ZAI_API_KEY as a repository or swe-bench environment secret."
+          if [[ -z "${OPENROUTER_API_KEY:-}${ANTHROPIC_API_KEY:-}${OPENAI_API_KEY:-}${OPENCODE_API_KEY:-}" ]]; then
+            echo "::error::No provider API key secret found. Configure at least one of OPENROUTER_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENCODE_API_KEY as a repository or swe-bench environment secret."
             exit 1
           fi
           echo "At least one provider key is configured."

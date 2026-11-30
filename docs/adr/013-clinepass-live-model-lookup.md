@@ -83,5 +83,5 @@ Re-open this ADR if any of the following become true:
 
 ## Future Considerations
 
-- A shared "live capability lookup" base class (analogous to the previously-considered `GatewayOpenAIProvider`) could emerge if `OpenRouterProvider` or `ZaiProvider` adopts a similar pattern. ADR-012's 30% threshold would need to be re-evaluated against the new duplication.
+- A shared "live capability lookup" base class (analogous to the previously-considered `GatewayOpenAIProvider`) could emerge if `OpenRouterProvider` adopts a similar pattern. ADR-012's 30% threshold would need to be re-evaluated against the new duplication.
 - If ClinePass later exposes a `GET /api/v1/models/{id}` per-model detail endpoint, the uniform `defaultClineCapabilities` profile could be replaced with per-id detail lookups (still with the same memoization pattern).

@@ -80,11 +80,6 @@ export interface Config {
 		openrouter?: ProviderConfig;
 		opencode?: ProviderConfig;
 		opencodeGo?: ProviderConfig;
-		zai?: ProviderConfig;
-		zaiCodingPlan?: ProviderConfig;
-		clinepass?: ProviderConfig;
-		qwencloud?: ProviderConfig;
-		commandcode?: ProviderConfig;
 	};
 	mcpServers?: Record<string, McpServerConfig>;
 	hooks?: HookConfig[];
