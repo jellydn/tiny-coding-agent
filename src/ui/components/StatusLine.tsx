@@ -1,4 +1,4 @@
-import { Box, Text, useStdout } from "ink";
+import { Box, Text, useWindowSize } from "ink";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { AGENT_CONFIG, FORMATTING, LAYOUT, STATUS_CONFIG, TIMING } from "../config/constants.js";
@@ -35,8 +35,7 @@ export function StatusLine({
 	mcpServerCount,
 	currentAgent,
 }: StatusLineProps): React.ReactElement {
-	const { stdout } = useStdout();
-	const terminalWidth = stdout.columns || 80;
+	const { columns: terminalWidth } = useWindowSize();
 	const elements: React.ReactNode[] = [];
 	const [elapsed, setElapsed] = useState(0);
 	const startTimeRef = useRef<number>(Date.now());

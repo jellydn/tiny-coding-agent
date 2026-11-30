@@ -1,4 +1,4 @@
-import { Box, type Key, Text, useInput, useStdout } from "ink";
+import { Box, type Key, Text, useInput, useWindowSize } from "ink";
 import type React from "react";
 import { useEffect, useState } from "react";
 
@@ -36,9 +36,7 @@ export function ToolOutput({
 	const statusIcon = success ? "[✓]" : "[✗]";
 	const statusColor = success ? "green" : "red";
 	const content = output || error;
-	const { stdout } = useStdout();
-
-	const terminalHeight = stdout?.rows ?? 24;
+	const { rows: terminalHeight } = useWindowSize();
 	const effectiveMaxLines = maxVisibleLines ?? Math.max(10, terminalHeight - 10);
 
 	const lines = content?.split("\n") ?? [];

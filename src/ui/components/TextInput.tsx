@@ -1,4 +1,4 @@
-import { Box, Text, useInput, useStdout } from "ink";
+import { Box, Text, useInput, useWindowSize } from "ink";
 import type React from "react";
 import { useCallback, useRef, useState } from "react";
 
@@ -15,8 +15,7 @@ export function TextInput({
 	placeholder = "Type a message...",
 	disabled = false,
 }: TextInputProps): React.ReactElement {
-	const { stdout } = useStdout();
-	const terminalWidth = stdout.columns || 80;
+	const { columns: terminalWidth } = useWindowSize();
 	const [value, setValue] = useState("");
 	const valueRef = useRef(value);
 	valueRef.current = value;
