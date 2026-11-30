@@ -107,7 +107,7 @@ describe("OpenAIProvider stream response timeout", () => {
 				}
 			};
 			await expect(consume()).rejects.toThrow(/timed out/i);
-			expect(requests).toBeGreaterThan(0);
+			expect(requests).toBe(2);
 		} finally {
 			server.stop(true);
 		}

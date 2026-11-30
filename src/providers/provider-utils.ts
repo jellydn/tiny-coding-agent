@@ -19,7 +19,14 @@ import type { TokenUsage } from "./types.js";
  * The OpenAI and Anthropic SDKs stop this timer once response headers arrive,
  * so it catches a stalled server without limiting slow generation afterwards.
  */
-export const STREAM_RESPONSE_TIMEOUT_MS = 60_000;
+export const STREAM_RESPONSE_TIMEOUT_MS = 30_000;
+
+/**
+ * SDK retries for a streaming request (the SDK default is 2). With one retry, a
+ * stalled server fails after about 2 x STREAM_RESPONSE_TIMEOUT_MS, and quick
+ * transient errors such as 429 or 5xx still get a second attempt.
+ */
+export const STREAM_MAX_RETRIES = 1;
 
 /**
  * Safely extract a finite number from an unknown value.

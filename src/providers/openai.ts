@@ -2,7 +2,7 @@ import OpenAI from "openai";
 import type { ModelCapabilities } from "./capabilities.js";
 import { supportsThinking as modelRegistrySupportsThinking } from "./model-registry.js";
 import { buildRequestBody, mapFinishReason, parseStreamedToolCalls, parseToolCalls } from "./openai-protocol.js";
-import { capabilitiesWithCatalogFallback, STREAM_RESPONSE_TIMEOUT_MS } from "./provider-utils.js";
+import { capabilitiesWithCatalogFallback, STREAM_MAX_RETRIES, STREAM_RESPONSE_TIMEOUT_MS } from "./provider-utils.js";
 import type { ChatOptions, ChatResponse, LLMClient, StreamChunk, ToolCall } from "./types.js";
 
 export interface OpenAIProviderConfig {
@@ -46,7 +46,7 @@ export class OpenAIProvider implements LLMClient {
 		const requestBody = buildRequestBody(options, true);
 		const stream = await this._client.chat.completions.create(
 			requestBody as unknown as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
-			{ signal: options.signal, timeout: this._streamResponseTimeoutMs }
+			{ signal: options.signal, timeout: this._streamResponseTimeoutMs, maxRetries: STREAM_MAX_RETRIES }
 		);
 
 		const toolCallsBuffer: Map<number, { id: string; name: string; args: string }> = new Map();
