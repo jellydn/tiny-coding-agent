@@ -9,8 +9,8 @@ import {
 } from "./anthropic-converters.js";
 import type { ModelCapabilities } from "./capabilities.js";
 import { supportsThinking as modelRegistrySupportsThinking } from "./model-registry.js";
-import { capabilitiesWithCatalogFallback, num } from "./provider-utils.js";
-import type { ChatOptions, ChatResponse, LLMClient, StreamChunk, TokenUsage, ToolCall } from "./types.js";
+import { capabilitiesWithCatalogFallback } from "./provider-utils.js";
+import type { ChatOptions, ChatResponse, LLMClient, StreamChunk, ToolCall } from "./types.js";
 
 export interface AnthropicProviderConfig {
 	apiKey: string;
@@ -84,15 +84,17 @@ export class AnthropicProvider implements LLMClient {
 		try {
 			const toolCallsBuffer: Map<number, { id: string; name: string; input: string }> = new Map();
 			let currentBlockIndex = -1;
-			let streamUsage: TokenUsage | undefined;
-			let streamOutputTokens: number | undefined;
+			// message_start carries the initial usage; each message_delta carries cumulative
+			// counts. Merge the raw fields so totals are computed from the final values.
+			let rawUsage: Record<string, unknown> = {};
+			const streamUsage = () => extractAnthropicUsage(rawUsage);
 
 			for await (const event of stream) {
 				// Backpressure check: pause if we've yielded too many chunks
 				if (chunkCount >= maxChunks) {
 					yield {
 						content: "",
-						usage: streamUsage ? { ...streamUsage, outputTokens: streamOutputTokens } : undefined,
+						usage: streamUsage(),
 						done: false,
 					};
 					return;
@@ -100,10 +102,7 @@ export class AnthropicProvider implements LLMClient {
 
 				if (event.type === "message_start") {
 					const startUsage = (event as unknown as { message?: { usage?: Record<string, unknown> } }).message?.usage;
-					if (startUsage) {
-						const base = extractAnthropicUsage(startUsage);
-						if (base) streamUsage = base;
-					}
+					if (startUsage) rawUsage = { ...startUsage };
 				} else if (event.type === "content_block_start") {
 					currentBlockIndex = event.index;
 					if (event.content_block.type === "tool_use") {
@@ -129,9 +128,8 @@ export class AnthropicProvider implements LLMClient {
 					}
 				} else if (event.type === "message_delta") {
 					const deltaUsage = (event as unknown as { usage?: Record<string, unknown> }).usage;
-					if (deltaUsage) {
-						const out = num(deltaUsage.output_tokens);
-						if (out !== undefined) streamOutputTokens = out;
+					for (const [key, value] of Object.entries(deltaUsage ?? {})) {
+						if (value !== null) rawUsage[key] = value;
 					}
 				} else if (event.type === "message_stop") {
 					chunkCount++;
@@ -144,19 +142,16 @@ export class AnthropicProvider implements LLMClient {
 								}))
 							: undefined;
 
-					const finalUsage = streamUsage
-						? { ...streamUsage, outputTokens: streamOutputTokens ?? streamUsage.outputTokens }
-						: undefined;
 					yield {
 						toolCalls,
-						usage: finalUsage,
+						usage: streamUsage(),
 						done: true,
 					};
 					return;
 				}
 			}
 
-			yield { done: true, usage: streamUsage ? { ...streamUsage, outputTokens: streamOutputTokens } : undefined };
+			yield { done: true, usage: streamUsage() };
 		} finally {
 			options.signal?.removeEventListener("abort", abortHandler);
 		}

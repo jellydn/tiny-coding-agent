@@ -72,3 +72,62 @@ describe("AnthropicProvider capabilities", () => {
 		expect(caps.supportsThinking).toBe(true);
 	});
 });
+
+describe("AnthropicProvider stream usage", () => {
+	const sse = (events: Array<Record<string, unknown>>) =>
+		events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+
+	it("should total input and final output tokens from message_delta", async () => {
+		const body = sse([
+			{
+				type: "message_start",
+				message: {
+					id: "msg_1",
+					type: "message",
+					role: "assistant",
+					model: "claude-test",
+					content: [],
+					stop_reason: null,
+					stop_sequence: null,
+					usage: { input_tokens: 42, output_tokens: 1, cache_read_input_tokens: 7 },
+				},
+			},
+			{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+			{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hi" } },
+			{ type: "content_block_stop", index: 0 },
+			{
+				type: "message_delta",
+				delta: { stop_reason: "end_turn", stop_sequence: null },
+				usage: { output_tokens: 23, input_tokens: null },
+			},
+			{ type: "message_stop" },
+		]);
+		const server = Bun.serve({
+			port: 0,
+			fetch: () => new Response(body, { headers: { "content-type": "text/event-stream" } }),
+		});
+		const previousBaseUrl = process.env.ANTHROPIC_BASE_URL;
+		process.env.ANTHROPIC_BASE_URL = `http://localhost:${server.port}`;
+		try {
+			const provider = new AnthropicProvider({ apiKey: "test-key" });
+			const chunks = [];
+			for await (const chunk of provider.stream({
+				model: "claude-test",
+				messages: [{ role: "user", content: "hi" }],
+			})) {
+				chunks.push(chunk);
+			}
+			expect(chunks.at(-1)?.usage).toEqual({
+				inputTokens: 42,
+				outputTokens: 23,
+				totalTokens: 65,
+				cachedTokens: 7,
+				reasoningTokens: undefined,
+			});
+		} finally {
+			if (previousBaseUrl === undefined) delete process.env.ANTHROPIC_BASE_URL;
+			else process.env.ANTHROPIC_BASE_URL = previousBaseUrl;
+			server.stop(true);
+		}
+	});
+});
