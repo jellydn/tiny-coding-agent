@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { getVersion } from "../utils/version.js";
 import type { ModelCapabilities } from "./capabilities.js";
 import { OpenAIProvider } from "./openai.js";
 import type { ChatOptions, ChatResponse, StreamChunk } from "./types.js";
@@ -7,9 +9,13 @@ export interface OpenCodeProviderConfig {
 	baseUrl?: string;
 }
 
-function stripPrefix(model: string): string {
-	return model.replace(/^opencode\//, "");
+interface OpenCodeEndpoint {
+	baseUrl: string;
+	modelPrefix: string;
 }
+
+export const OPENCODE_BASE_URL = "https://opencode.ai/inference/openai/v1";
+export const OPENCODE_GO_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
 
 /**
  * OpenCode (opencode.ai) is an OpenAI-compatible endpoint whose model names
@@ -18,22 +24,43 @@ function stripPrefix(model: string): string {
  * prefix before delegating to super.
  */
 export class OpenCodeProvider extends OpenAIProvider {
-	constructor(config: OpenCodeProviderConfig) {
+	private _modelPrefix: string;
+
+	constructor(
+		config: OpenCodeProviderConfig,
+		endpoint: OpenCodeEndpoint = { baseUrl: OPENCODE_BASE_URL, modelPrefix: "opencode/" }
+	) {
 		super({
 			apiKey: config.apiKey,
-			baseUrl: config.baseUrl || "https://opencode.ai/zen/v1",
+			baseUrl: config.baseUrl || endpoint.baseUrl,
+			// OpenCode asks agents to identify themselves and send a stable session id;
+			// the Go endpoint rejects requests without `x-opencode-session`.
+			// A provider instance lives for one agent session, so one id per instance.
+			defaultHeaders: { "User-Agent": `tiny-agent/${getVersion()}`, "x-opencode-session": randomUUID() },
 		});
+		this._modelPrefix = endpoint.modelPrefix;
+	}
+
+	private _stripPrefix(model: string): string {
+		return model.startsWith(this._modelPrefix) ? model.slice(this._modelPrefix.length) : model;
 	}
 
 	override async chat(options: ChatOptions): Promise<ChatResponse> {
-		return super.chat({ ...options, model: stripPrefix(options.model) });
+		return super.chat({ ...options, model: this._stripPrefix(options.model) });
 	}
 
 	override async *stream(options: ChatOptions): AsyncGenerator<StreamChunk, void, unknown> {
-		yield* super.stream({ ...options, model: stripPrefix(options.model) });
+		yield* super.stream({ ...options, model: this._stripPrefix(options.model) });
 	}
 
 	override async getCapabilities(model: string): Promise<ModelCapabilities> {
-		return super.getCapabilities(stripPrefix(model));
+		return super.getCapabilities(this._stripPrefix(model));
+	}
+}
+
+/** OpenCode Go subscription: same API as OpenCode, own base URL, `opencode-go/` model prefix. */
+export class OpenCodeGoProvider extends OpenCodeProvider {
+	constructor(config: OpenCodeProviderConfig) {
+		super(config, { baseUrl: OPENCODE_GO_BASE_URL, modelPrefix: "opencode-go/" });
 	}
 }

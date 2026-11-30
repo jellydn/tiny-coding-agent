@@ -1,6 +1,7 @@
 import type { ModelCapabilities } from "./capabilities.js";
 import { OpenAIProvider } from "./openai.js";
 import { capabilitiesWithCatalogFallback } from "./provider-utils.js";
+import type { ChatOptions, ChatResponse, StreamChunk } from "./types.js";
 
 export interface OpenRouterProviderConfig {
 	apiKey: string;
@@ -27,6 +28,15 @@ export class OpenRouterProvider extends OpenAIProvider {
 			apiKey: config.apiKey,
 			baseUrl: config.baseUrl || "https://openrouter.ai/api/v1",
 		});
+	}
+
+	// Picker ids carry an `openrouter/` routing prefix; OpenRouter's API expects `vendor/model`.
+	override async chat(options: ChatOptions): Promise<ChatResponse> {
+		return super.chat({ ...options, model: options.model.replace(/^openrouter\//, "") });
+	}
+
+	override async *stream(options: ChatOptions): AsyncGenerator<StreamChunk, void, unknown> {
+		yield* super.stream({ ...options, model: options.model.replace(/^openrouter\//, "") });
 	}
 
 	override async getCapabilities(model: string): Promise<ModelCapabilities> {

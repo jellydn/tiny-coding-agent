@@ -27,10 +27,16 @@ providers:
   #   apiKey: \${ANTHROPIC_API_KEY}
   # opencode:
   #   apiKey: \${OPENCODE_API_KEY}
+  # opencodeGo:
+  #   apiKey: \${OPENCODE_API_KEY}
   # zai:
+  #   apiKey: \${ZAI_API_KEY}
+  # zaiCodingPlan:
   #   apiKey: \${ZAI_API_KEY}
   # clinepass:
   #   apiKey: \${CLINE_API_KEY}
+  # commandcode:
+  #   apiKey: \${CMD_API_KEY}
 
 # MCP servers for extended capabilities
 mcpServers:

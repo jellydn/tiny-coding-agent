@@ -33,7 +33,7 @@ function containsSensitivePattern(key: string): boolean {
  * an explicit `ALLOWED_PROVIDER_ENV_VARS` row rather than a blanket prefix
  * that would whitelisten unrelated env vars.
  */
-const ALLOWED_PROVIDER_ENV_VARS: readonly string[] = ["CLINE_API_KEY", "CLINEPASS_API_KEY"];
+const ALLOWED_PROVIDER_ENV_VARS: readonly string[] = ["CLINE_API_KEY", "CLINEPASS_API_KEY", "CMD_API_KEY"];
 
 // ─── Env-var interpolation ──────────────────────────────────────────────────
 

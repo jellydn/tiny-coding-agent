@@ -6,8 +6,11 @@ export type ProviderType =
 	| "openrouter"
 	| "opencode"
 	| "zai"
+	| "zaiCodingPlan"
+	| "opencodeGo"
 	| "clinepass"
-	| "qwencloud";
+	| "qwencloud"
+	| "commandcode";
 
 export interface ModelEntry {
 	provider: ProviderType;
@@ -88,8 +91,24 @@ const MODEL_DATABASE: ModelEntry[] = [
 		maxOutputTokens: 8192,
 	},
 	{
+		provider: "opencodeGo",
+		patterns: ["^opencode-go/"],
+		supportsThinking: true,
+		supportsTools: true,
+		contextWindow: 200000,
+		maxOutputTokens: 8192,
+	},
+	{
 		provider: "opencode",
 		patterns: ["^opencode/", "^big-", "^qwen-"],
+		supportsThinking: true,
+		supportsTools: true,
+		contextWindow: 200000,
+		maxOutputTokens: 8192,
+	},
+	{
+		provider: "zaiCodingPlan",
+		patterns: ["^zai-coding-plan/"],
 		supportsThinking: true,
 		supportsTools: true,
 		contextWindow: 200000,
@@ -109,6 +128,14 @@ const MODEL_DATABASE: ModelEntry[] = [
 		supportsThinking: true,
 		supportsTools: true,
 		contextWindow: 128000,
+		maxOutputTokens: 8192,
+	},
+	{
+		provider: "commandcode",
+		patterns: ["^commandcode/"],
+		supportsThinking: true,
+		supportsTools: true,
+		contextWindow: 200000,
 		maxOutputTokens: 8192,
 	},
 	{

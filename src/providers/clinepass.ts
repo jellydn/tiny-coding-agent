@@ -104,6 +104,9 @@ export class ClinePassProvider extends OpenAIProvider {
 		super({
 			apiKey: config.apiKey,
 			baseUrl,
+			// Without this header, non-streaming responses nest the completion under `data`
+			// and the OpenAI SDK finds no `choices` (docs.cline.bot/getting-started/clinepass).
+			defaultHeaders: { "X-Response-Format": "openai" },
 		});
 		this._resolvedBaseUrl = baseUrl;
 		this._apiKey = config.apiKey;

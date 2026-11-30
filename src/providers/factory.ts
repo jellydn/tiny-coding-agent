@@ -1,16 +1,17 @@
 import type { ProviderConfig } from "../config/schema.js";
 import { AnthropicProvider } from "./anthropic.js";
 import { ClinePassProvider } from "./clinepass.js";
+import { CommandCodeProvider } from "./commandcode.js";
 import { detectProvider, type ProviderType } from "./model-registry.js";
 import { OllamaProvider } from "./ollama.js";
 import { OllamaCloudProvider } from "./ollama-cloud.js";
 import { getCachedOllamaModels } from "./ollama-models.js";
 import { OpenAIProvider } from "./openai.js";
-import { OpenCodeProvider } from "./opencode.js";
+import { OpenCodeGoProvider, OpenCodeProvider } from "./opencode.js";
 import { OpenRouterProvider } from "./openrouter.js";
 import { QwenCloudProvider } from "./qwencloud.js";
 import type { LLMClient } from "./types.js";
-import { ZaiProvider } from "./zai.js";
+import { ZaiCodingPlanProvider, ZaiProvider } from "./zai.js";
 
 export interface ModelAndProvider {
 	model: string;
@@ -46,9 +47,12 @@ export interface CreateProviderOptions {
 		ollamaCloud?: ProviderConfig;
 		openrouter?: ProviderConfig;
 		opencode?: ProviderConfig;
+		opencodeGo?: ProviderConfig;
 		zai?: ProviderConfig;
+		zaiCodingPlan?: ProviderConfig;
 		clinepass?: ProviderConfig;
 		qwencloud?: ProviderConfig;
+		commandcode?: ProviderConfig;
 	};
 }
 
@@ -61,9 +65,12 @@ const PROVIDER_MAP: Record<string, { class: ProviderClass<LLMClient>; requiresAp
 	ollamaCloud: { class: OllamaCloudProvider as ProviderClass<LLMClient>, requiresApiKey: true },
 	openrouter: { class: OpenRouterProvider as ProviderClass<LLMClient>, requiresApiKey: true },
 	opencode: { class: OpenCodeProvider as ProviderClass<LLMClient>, requiresApiKey: true },
+	opencodeGo: { class: OpenCodeGoProvider as ProviderClass<LLMClient>, requiresApiKey: true },
 	zai: { class: ZaiProvider as ProviderClass<LLMClient>, requiresApiKey: true },
+	zaiCodingPlan: { class: ZaiCodingPlanProvider as ProviderClass<LLMClient>, requiresApiKey: true },
 	clinepass: { class: ClinePassProvider as ProviderClass<LLMClient>, requiresApiKey: true },
 	qwencloud: { class: QwenCloudProvider as ProviderClass<LLMClient>, requiresApiKey: true },
+	commandcode: { class: CommandCodeProvider as ProviderClass<LLMClient>, requiresApiKey: true },
 };
 
 function createProviderInstance<T extends LLMClient>(providerType: string, config: ProviderConfig | undefined): T {

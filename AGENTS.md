@@ -6,6 +6,7 @@
 bun run dev              # Watch mode
 bun run build            # Compile to binary (outputs tiny-agent)
 bun run generate:skills  # Regenerate embedded skills
+bun run generate:models  # Refresh the model picker list from models.dev
 bun run typecheck        # Type check (tsc --noEmit)
 bun run lint             # Lint (biome check)
 bun run lint:fix         # Auto-fix lint issues

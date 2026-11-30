@@ -14,9 +14,12 @@ export interface ProviderConfigs {
 	ollamaCloud?: ProviderConfig;
 	openrouter?: ProviderConfig;
 	opencode?: ProviderConfig;
+	opencodeGo?: ProviderConfig;
 	zai?: ProviderConfig;
+	zaiCodingPlan?: ProviderConfig;
 	clinepass?: ProviderConfig;
 	qwencloud?: ProviderConfig;
+	commandcode?: ProviderConfig;
 }
 
 interface CacheEntry {

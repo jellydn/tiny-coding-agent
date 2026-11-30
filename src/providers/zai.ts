@@ -3,6 +3,7 @@ import { supportsThinking as modelRegistrySupportsThinking } from "./model-regis
 import type { OpenAIProviderConfig } from "./openai.js";
 import { OpenAIProvider } from "./openai.js";
 import { capabilitiesWithCatalogFallback } from "./provider-utils.js";
+import type { ChatOptions, ChatResponse, StreamChunk } from "./types.js";
 
 export interface ZaiProviderConfig {
 	apiKey?: string;
@@ -73,5 +74,31 @@ export class ZaiProvider extends OpenAIProvider {
 
 		this._zaiCapabilitiesCache.set(model, caps);
 		return caps;
+	}
+}
+
+const ZAI_CODING_PLAN_BASE_URL = "https://api.z.ai/api/coding/paas/v4/";
+const ZAI_CODING_PLAN_PREFIX = /^zai-coding-plan\//;
+
+/**
+ * Z.AI Coding Plan subscription: the Z.AI API under its coding base URL. Model
+ * names carry a `zai-coding-plan/` prefix so they route here instead of the
+ * pay-as-you-go `zai` provider; the prefix is stripped before each request.
+ */
+export class ZaiCodingPlanProvider extends ZaiProvider {
+	constructor(config: ZaiProviderConfig) {
+		super({ apiKey: config.apiKey, baseUrl: config.baseUrl ?? ZAI_CODING_PLAN_BASE_URL });
+	}
+
+	override async chat(options: ChatOptions): Promise<ChatResponse> {
+		return super.chat({ ...options, model: options.model.replace(ZAI_CODING_PLAN_PREFIX, "") });
+	}
+
+	override async *stream(options: ChatOptions): AsyncGenerator<StreamChunk, void, unknown> {
+		yield* super.stream({ ...options, model: options.model.replace(ZAI_CODING_PLAN_PREFIX, "") });
+	}
+
+	override async getCapabilities(model: string): Promise<ModelCapabilities> {
+		return super.getCapabilities(model.replace(ZAI_CODING_PLAN_PREFIX, ""));
 	}
 }

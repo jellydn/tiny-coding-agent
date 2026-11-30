@@ -80,6 +80,15 @@ export const LOGIN_PROVIDERS: readonly LoginProviderInfo[] = [
 		getKeyUrl: "https://opencode.ai",
 	},
 	{
+		key: "opencodeGo",
+		name: "OpenCode Go",
+		requiresApiKey: true,
+		envVar: "OPENCODE_API_KEY",
+		defaultModel: "opencode-go/deepseek-v4.1-flash",
+		getKeyUrl: "https://opencode.ai/go",
+		note: "Requires an OpenCode Go subscription; uses your OpenCode API key",
+	},
+	{
 		key: "zai",
 		name: "Z.AI (Zhipu)",
 		requiresApiKey: true,
@@ -88,12 +97,22 @@ export const LOGIN_PROVIDERS: readonly LoginProviderInfo[] = [
 		getKeyUrl: "https://open.bigmodel.cn/usercenter/apikeys",
 	},
 	{
+		key: "zaiCodingPlan",
+		name: "Z.AI Coding Plan",
+		requiresApiKey: true,
+		envVar: "ZAI_API_KEY",
+		defaultModel: "zai-coding-plan/glm-5.4",
+		getKeyUrl: "https://z.ai/manage-apikey/apikey-list",
+		note: "Requires a Z.AI Coding Plan subscription",
+	},
+	{
 		key: "clinepass",
 		name: "ClinePass",
 		requiresApiKey: true,
 		envVar: "CLINE_API_KEY",
-		defaultModel: "cline-pass/glm-5.2",
-		getKeyUrl: "https://cline.bot",
+		defaultModel: "cline-pass/deepseek-v4.1-flash",
+		getKeyUrl: "https://app.cline.bot/settings",
+		note: "Requires a ClinePass subscription ($9.99/mo); create the key in Settings > API Keys",
 	},
 	{
 		key: "qwencloud",
@@ -102,6 +121,15 @@ export const LOGIN_PROVIDERS: readonly LoginProviderInfo[] = [
 		envVar: "QWENCLOUD_API_KEY",
 		defaultModel: "qw/glm-5.2",
 		getKeyUrl: "https://home.qwencloud.com",
+	},
+	{
+		key: "commandcode",
+		name: "Command Code",
+		requiresApiKey: true,
+		envVar: "CMD_API_KEY",
+		defaultModel: "commandcode/deepseek/deepseek-v4.1-flash",
+		getKeyUrl: "https://commandcode.ai/studio",
+		note: "Go ($1) plan: API requests are paid from credits, not the Go allowance",
 	},
 ];
 
