@@ -137,6 +137,10 @@ async function executeHook(hook: HookConfig, input: HookInput): Promise<HookResu
 			});
 		});
 
+		// A hook may exit without reading stdin, so the write fails with EPIPE.
+		// The "close" handler reports its exit code; ignore the stdin error.
+		child.stdin?.on("error", () => {});
+
 		// Pipe content to stdin if inputMode is "stdin"
 		if (hook.inputMode !== "arg") {
 			child.stdin?.write(input.content);
