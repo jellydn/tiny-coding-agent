@@ -150,7 +150,7 @@ async function generate() {
 
 import type { ProviderModels } from "./model-data.js";
 
-export const GENERATED_PROVIDER_MODELS: Omit<ProviderModels, "ollama"> = ${JSON.stringify(lists, null, "\t")};
+export const GENERATED_PROVIDER_MODELS: Omit<ProviderModels, "ollama" | "chatgpt"> = ${JSON.stringify(lists, null, "\t")};
 `;
 
 	await fs.writeFile(outputFile, output);

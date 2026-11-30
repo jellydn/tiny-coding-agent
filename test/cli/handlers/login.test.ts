@@ -17,16 +17,17 @@ import type { Config } from "../../../src/config/schema.js";
 
 describe("login handler", () => {
 	describe("LOGIN_PROVIDERS", () => {
-		it("should include all 7 providers from the factory", () => {
+		it("should include all 8 providers from the factory", () => {
 			const keys = LOGIN_PROVIDERS.map((p) => p.key);
 			expect(keys).toContain("openai");
+			expect(keys).toContain("chatgpt");
 			expect(keys).toContain("anthropic");
 			expect(keys).toContain("ollama");
 			expect(keys).toContain("ollamaCloud");
 			expect(keys).toContain("openrouter");
 			expect(keys).toContain("opencode");
 			expect(keys).toContain("opencodeGo");
-			expect(keys).toHaveLength(7);
+			expect(keys).toHaveLength(8);
 		});
 
 		it("should have a default model for every provider", () => {
@@ -42,7 +43,7 @@ describe("login handler", () => {
 
 		it("should mark all cloud providers as requiring an API key", () => {
 			for (const p of LOGIN_PROVIDERS) {
-				if (p.key === "ollama") continue;
+				if (p.key === "ollama" || p.key === "chatgpt") continue;
 				expect(p.requiresApiKey, `${p.key} should require an API key`).toBe(true);
 			}
 		});
@@ -80,7 +81,7 @@ describe("login handler", () => {
 	describe("getProviderStatus()", () => {
 		it("should return not-configured for an empty providers object", () => {
 			const statuses = getProviderStatus(undefined);
-			expect(statuses).toHaveLength(7);
+			expect(statuses).toHaveLength(8);
 			for (const s of statuses) {
 				expect(s.configured).toBe(false);
 				expect(s.hasApiKey).toBe(false);

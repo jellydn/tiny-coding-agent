@@ -23,6 +23,7 @@ providers:
     baseUrl: http://localhost:11434
   # openai:
   #   apiKey: \${OPENAI_API_KEY}
+  # chatgpt: {}  # ChatGPT Plus/Pro plan; run: tiny-agent login chatgpt
   # anthropic:
   #   apiKey: \${ANTHROPIC_API_KEY}
   # opencode:

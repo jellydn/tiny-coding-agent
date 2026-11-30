@@ -10,6 +10,7 @@ export interface ModelPickerItem {
 
 export interface ProviderModels {
 	openai: ModelPickerItem[];
+	chatgpt: ModelPickerItem[];
 	anthropic: ModelPickerItem[];
 	ollama: ModelPickerItem[];
 	ollamaCloud: ModelPickerItem[];
@@ -20,6 +21,7 @@ export interface ProviderModels {
 
 export interface EnabledProviders {
 	openai?: boolean;
+	chatgpt?: boolean;
 	anthropic?: boolean;
 	ollama?: boolean;
 	ollamaCloud?: boolean;
@@ -30,6 +32,7 @@ export interface EnabledProviders {
 
 export const PROVIDER_NAMES: Record<string, string> = {
 	openai: "OpenAI",
+	chatgpt: "ChatGPT (Plus/Pro)",
 	anthropic: "Anthropic",
 	ollama: "Ollama (Local)",
 	ollamaCloud: "Ollama (Cloud)",
@@ -40,6 +43,8 @@ export const PROVIDER_NAMES: Record<string, string> = {
 
 const PROVIDER_MODELS: ProviderModels = {
 	...GENERATED_PROVIDER_MODELS,
+	// The ChatGPT plan serves the same OpenAI models over the Responses API.
+	chatgpt: GENERATED_PROVIDER_MODELS.openai.map((m) => ({ ...m, id: `chatgpt/${m.id}` })),
 	// Shown when `ollama list` returns nothing; installed models replace these.
 	ollama: [
 		{ id: "gpt-oss:20b", name: "GPT-OSS 20B", description: "Local coding model" },
@@ -85,6 +90,7 @@ export const DEFAULT_MODELS: ModelPickerItem[] = [...PROVIDER_MODELS.ollama];
 export function getEnabledProviders(providers: Record<string, unknown>): EnabledProviders {
 	return {
 		openai: !!providers.openai,
+		chatgpt: !!providers.chatgpt,
 		anthropic: !!providers.anthropic,
 		ollama: !!providers.ollama,
 		ollamaCloud: !!providers.ollamaCloud,
@@ -102,6 +108,7 @@ export function getEnabledProviders(providers: Record<string, unknown>): Enabled
 const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
 	opencodeGo: "OpenCode Go",
 	opencode: "OpenCode",
+	chatgpt: "ChatGPT",
 	openai: "OpenAI",
 	anthropic: "Anthropic",
 	ollamaCloud: "Ollama (Cloud)",

@@ -60,6 +60,8 @@ export function resetPricingCache(): void {
  * to a zero-cost sentinel, so cost calculation never throws on unknown models.
  */
 export function getPricing(model: string): ModelPricing {
+	// ChatGPT plan requests count against the subscription, not per-token billing.
+	if (model.startsWith("chatgpt/")) return { inputPerMillionTokens: 0, outputPerMillionTokens: 0 };
 	try {
 		const config = loadPricingConfig();
 		// Strip provider prefix (e.g. "openai/gpt-4o" -> "gpt-4o") and the

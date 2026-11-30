@@ -9,6 +9,7 @@ import type { LLMClient } from "../providers/types.js";
  */
 export interface ProviderConfigs {
 	openai?: ProviderConfig;
+	chatgpt?: ProviderConfig;
 	anthropic?: ProviderConfig;
 	ollama?: ProviderConfig;
 	ollamaCloud?: ProviderConfig;

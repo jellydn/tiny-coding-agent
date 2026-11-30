@@ -1,6 +1,7 @@
 import type { Config } from "../../config/schema.js";
 import { AnthropicProvider } from "../../providers/anthropic.js";
 import type { ModelCapabilities } from "../../providers/capabilities.js";
+import { ChatGPTProvider } from "../../providers/chatgpt.js";
 import { OllamaProvider } from "../../providers/ollama.js";
 import { OllamaCloudProvider } from "../../providers/ollama-cloud.js";
 import { OpenAIProvider } from "../../providers/openai.js";
@@ -34,6 +35,7 @@ export async function handleStatus(config: Config, options: StatusHandlerOptions
 			return baseUrl ? `OpenAI (${baseUrl})` : "OpenAI";
 		}
 		if (llmClient instanceof AnthropicProvider) return "Anthropic";
+		if (llmClient instanceof ChatGPTProvider) return "ChatGPT plan (Sign in with ChatGPT)";
 		if (llmClient instanceof OllamaCloudProvider) {
 			const baseUrl = config.providers.ollamaCloud?.baseUrl ?? "https://ollama.com";
 			return `Ollama Cloud (${baseUrl})`;

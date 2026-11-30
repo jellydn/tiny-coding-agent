@@ -1,4 +1,12 @@
-export type ProviderType = "openai" | "anthropic" | "ollama" | "ollamaCloud" | "openrouter" | "opencode" | "opencodeGo";
+export type ProviderType =
+	| "openai"
+	| "chatgpt"
+	| "anthropic"
+	| "ollama"
+	| "ollamaCloud"
+	| "openrouter"
+	| "opencode"
+	| "opencodeGo";
 
 export interface ModelEntry {
 	provider: ProviderType;
@@ -21,6 +29,14 @@ const MODEL_DATABASE: ModelEntry[] = [
 		patterns: ["-oss", "^qwen3-coder", "^gpt-oss"],
 		supportsThinking: false,
 		supportsTools: true,
+	},
+	{
+		provider: "chatgpt",
+		patterns: ["^chatgpt/"],
+		supportsThinking: true,
+		supportsTools: true,
+		contextWindow: 200000,
+		maxOutputTokens: 32768,
 	},
 	{
 		provider: "anthropic",

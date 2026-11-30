@@ -73,7 +73,7 @@ COMMANDS:
 
 OPTIONS:
     --model <model>                    Override default model
-    --provider <provider>              Override provider (openai|anthropic|ollama|openrouter|opencode|opencodeGo)
+    --provider <provider>              Override provider (openai|chatgpt|anthropic|ollama|openrouter|opencode|opencodeGo)
     --verbose, -v                      Enable verbose logging
     --save                             Save conversation to file
     --no-memory                        Disable memory (enabled by default)
@@ -98,6 +98,7 @@ EXAMPLES:
     tiny-agent login                   Connect a provider interactively
     tiny-agent login openai            Connect OpenAI directly
     tiny-agent logout openai           Remove OpenAI's API key
+    tiny-agent login chatgpt           Sign in with your ChatGPT Plus/Pro plan
     tiny-agent login status            Show provider connection status
     tiny-agent logout status           Show provider connection status
     tiny-agent hooks install plannotator  Install plannotator plan review

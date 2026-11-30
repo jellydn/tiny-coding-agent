@@ -1,5 +1,6 @@
 import type { ProviderConfig } from "../config/schema.js";
 import { AnthropicProvider } from "./anthropic.js";
+import { ChatGPTProvider } from "./chatgpt.js";
 import { detectProvider, type ProviderType } from "./model-registry.js";
 import { OllamaProvider } from "./ollama.js";
 import { OllamaCloudProvider } from "./ollama-cloud.js";
@@ -38,6 +39,7 @@ export interface CreateProviderOptions {
 	provider?: ProviderType;
 	providers: {
 		openai?: ProviderConfig;
+		chatgpt?: ProviderConfig;
 		anthropic?: ProviderConfig;
 		ollama?: ProviderConfig;
 		ollamaCloud?: ProviderConfig;
@@ -51,6 +53,7 @@ type ProviderClass<T> = new (config: { apiKey?: string; baseUrl?: string }) => T
 
 const PROVIDER_MAP: Record<string, { class: ProviderClass<LLMClient>; requiresApiKey: boolean }> = {
 	openai: { class: OpenAIProvider as ProviderClass<LLMClient>, requiresApiKey: true },
+	chatgpt: { class: ChatGPTProvider as ProviderClass<LLMClient>, requiresApiKey: false },
 	anthropic: { class: AnthropicProvider as ProviderClass<LLMClient>, requiresApiKey: true },
 	ollama: { class: OllamaProvider as ProviderClass<LLMClient>, requiresApiKey: false },
 	ollamaCloud: { class: OllamaCloudProvider as ProviderClass<LLMClient>, requiresApiKey: true },

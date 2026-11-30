@@ -88,6 +88,13 @@ export const LOGIN_PROVIDERS: readonly LoginProviderInfo[] = [
 		getKeyUrl: "https://opencode.ai/go",
 		note: "Requires an OpenCode Go subscription; uses your OpenCode API key",
 	},
+	{
+		key: "chatgpt",
+		name: "ChatGPT (Plus/Pro)",
+		requiresApiKey: false,
+		defaultModel: "chatgpt/gpt-6.2-sol",
+		note: "Sign in with your ChatGPT plan in the browser; no API key",
+	},
 ];
 
 export interface ProviderStatus {
@@ -179,7 +186,7 @@ export function formatProviderStatus(providers: Config["providers"] | undefined)
 		if (s.requiresApiKey) {
 			statusText = s.hasApiKey ? "API key set" : s.configured ? "API key required" : "not configured";
 		} else {
-			statusText = s.configured ? "ready" : "ready (local)";
+			statusText = s.configured ? "ready" : s.key === "ollama" ? "ready (local)" : "not configured";
 		}
 		lines.push(`  ${icon} ${s.name.padEnd(16)} ${statusText}`);
 	}

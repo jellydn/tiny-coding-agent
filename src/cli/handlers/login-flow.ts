@@ -16,6 +16,12 @@
 import { readConfigFile, writeConfigFile } from "../../config/config-io.js";
 import { getConfigPath } from "../../config/loader.js";
 import type { Config } from "../../config/schema.js";
+import {
+	CHATGPT_USAGE_URL,
+	isChatGPTSignedIn,
+	signInWithChatGPT,
+	signOutOfChatGPT,
+} from "../../providers/chatgpt-auth.js";
 import { getPromptFn, getPromptHiddenFn } from "../prompt.js";
 import {
 	applyProviderToConfig,
@@ -32,7 +38,37 @@ export type FlowResult = { action: "done" | "cancelled" | "error" };
 
 // ===== Login Flows =====
 
+/** ChatGPT signs in through the browser instead of asking for an API key. */
+async function chatgptLoginFlow(provider: LoginProviderInfo): Promise<FlowResult> {
+	console.log(`\n🔐 ${provider.name} Login\n`);
+	let email: string | undefined;
+	try {
+		email = (await signInWithChatGPT()).email;
+	} catch (err) {
+		console.log(`\n✗ ${(err as Error).message}`);
+		return { action: "error" };
+	}
+
+	const configPath = getConfigPath();
+	const fileConfig = await readConfigFile(configPath);
+	let defaultModel: string | undefined;
+	if (provider.defaultModel) {
+		console.log(`\nSuggested default model: ${provider.defaultModel}`);
+		const confirm = await getPromptFn()("Set as default model? [Y/n]: ");
+		if (confirm === "" || confirm.toLowerCase().startsWith("y") || !fileConfig.defaultModel) {
+			defaultModel = provider.defaultModel;
+		}
+	}
+	await writeConfigFile(configPath, applyProviderToConfig(fileConfig, provider.key, { defaultModel }));
+
+	console.log(`\n✓ Signed in to ChatGPT${email ? ` as ${email}` : ""}`);
+	if (defaultModel) console.log(`✓ Default model set to: ${defaultModel}`);
+	console.log(`Usage counts toward your ChatGPT plan: ${CHATGPT_USAGE_URL}\n`);
+	return { action: "done" };
+}
+
 export async function loginProviderFlow(provider: LoginProviderInfo): Promise<FlowResult> {
+	if (provider.key === "chatgpt") return chatgptLoginFlow(provider);
 	const configPath = getConfigPath();
 	const fileConfig = await readConfigFile(configPath);
 	const promptFn = getPromptFn();
@@ -235,6 +271,19 @@ async function promptNewDefaultModel(
 }
 
 export async function logoutProviderFlow(provider: LoginProviderInfo): Promise<FlowResult> {
+	if (provider.key === "chatgpt") {
+		if (!isChatGPTSignedIn()) {
+			console.log(`\n${provider.name} is not signed in. Nothing to log out.\n`);
+			return { action: "done" };
+		}
+		const revoked = await signOutOfChatGPT();
+		console.log(
+			revoked
+				? `\n✓ Signed out of ChatGPT and revoked the session.\n`
+				: `\n✓ Signed out of ChatGPT locally. Remote revocation was not confirmed; disconnect tiny-agent in ChatGPT Settings if needed.\n`
+		);
+		return { action: "done" };
+	}
 	// Refuse for providers that don't have an API key (e.g. Ollama local)
 	if (!provider.requiresApiKey) {
 		console.log(`\n${provider.name} has no API key to remove.`);
@@ -298,6 +347,7 @@ export async function logoutInteractiveFlow(): Promise<FlowResult> {
 
 	// Filter to providers that have an API key set (can be logged out)
 	const providersWithKeys = LOGIN_PROVIDERS.filter((p) => {
+		if (p.key === "chatgpt") return isChatGPTSignedIn();
 		if (!p.requiresApiKey) return false;
 		const cfg = providers?.[p.key as keyof NonNullable<typeof providers>];
 		return !!cfg?.apiKey;

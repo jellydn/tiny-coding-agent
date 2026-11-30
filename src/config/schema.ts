@@ -74,6 +74,7 @@ export interface Config {
 	thinking?: ThinkingConfig;
 	providers: {
 		openai?: ProviderConfig;
+		chatgpt?: ProviderConfig;
 		anthropic?: ProviderConfig;
 		ollama?: ProviderConfig;
 		ollamaCloud?: ProviderConfig;

@@ -3,7 +3,7 @@
 
 import type { ProviderModels } from "./model-data.js";
 
-export const GENERATED_PROVIDER_MODELS: Omit<ProviderModels, "ollama"> = {
+export const GENERATED_PROVIDER_MODELS: Omit<ProviderModels, "ollama" | "chatgpt"> = {
 	openai: [
 		{
 			id: "gpt-6.2-sol",

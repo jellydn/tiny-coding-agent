@@ -38,6 +38,7 @@ export async function handleConfig(config: Config, args: string[]): Promise<void
 
 	console.log("\n  Providers:");
 	console.log(`    OpenAI: ${config.providers.openai ? "configured" : "not configured"}`);
+	console.log(`    ChatGPT: ${config.providers.chatgpt ? "configured" : "not configured"}`);
 	console.log(`    Anthropic: ${config.providers.anthropic ? "configured" : "not configured"}`);
 	console.log(`    Ollama: ${config.providers.ollama ? "configured" : "not configured"}`);
 	console.log(`    OllamaCloud: ${config.providers.ollamaCloud ? "configured" : "not configured"}`);
