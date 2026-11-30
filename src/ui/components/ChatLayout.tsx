@@ -1,4 +1,4 @@
-import { Box, Text, useInput, useStdout } from "ink";
+import { Box, Text, useInput, useWindowSize } from "ink";
 import React, { useMemo } from "react";
 import { ThinkingTagFilter } from "../../cli/main.js";
 import type { ToolExecution } from "../../core/agent.js";
@@ -103,8 +103,7 @@ export function ChatLayout({
 	showToolsPanel = false,
 	onSetShowToolsPanel,
 }: ChatLayoutProps): React.ReactElement {
-	const { stdout } = useStdout();
-	const terminalWidth = stdout.columns || 80;
+	const { columns: terminalWidth } = useWindowSize();
 	const statusContext = useStatusLine();
 
 	const showCommandMenu = !inputDisabled && inputValue.startsWith("/");
