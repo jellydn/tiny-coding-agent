@@ -9,7 +9,12 @@ import {
 } from "./anthropic-converters.js";
 import type { ModelCapabilities } from "./capabilities.js";
 import { supportsThinking as modelRegistrySupportsThinking } from "./model-registry.js";
-import { capabilitiesWithCatalogFallback, STREAM_MAX_RETRIES, STREAM_RESPONSE_TIMEOUT_MS } from "./provider-utils.js";
+import {
+	capabilitiesWithCatalogFallback,
+	fetchWithBoundedRetryAfter,
+	STREAM_MAX_RETRIES,
+	STREAM_RESPONSE_TIMEOUT_MS,
+} from "./provider-utils.js";
 import type { ChatOptions, ChatResponse, LLMClient, StreamChunk, ToolCall } from "./types.js";
 
 export interface AnthropicProviderConfig {
@@ -28,6 +33,7 @@ export class AnthropicProvider implements LLMClient {
 	constructor(config: AnthropicProviderConfig) {
 		this._client = new Anthropic({
 			apiKey: config.apiKey,
+			fetch: fetchWithBoundedRetryAfter,
 		});
 	}
 

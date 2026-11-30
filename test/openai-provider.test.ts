@@ -143,3 +143,57 @@ describe("OpenAIProvider stream response timeout", () => {
 		}
 	});
 });
+
+describe("OpenAIProvider rate limit", () => {
+	it("should fail fast on a 429 whose retry-after is too long to wait", async () => {
+		let requests = 0;
+		const server = Bun.serve({
+			port: 0,
+			fetch: () => {
+				requests++;
+				return Response.json(
+					{ type: "error", error: { type: "FreeUsageLimitError", message: "Free usage limit reached." } },
+					{ status: 429, headers: { "retry-after": "32521" } }
+				);
+			},
+		});
+		try {
+			const provider = new OpenAIProvider({ apiKey: "test-key", baseUrl: `http://localhost:${server.port}/v1` });
+			const consume = async () => {
+				for await (const _ of provider.stream({ model: "test", messages: [{ role: "user", content: "hi" }] })) {
+					// drain
+				}
+			};
+			await expect(consume()).rejects.toThrow(/429.*Free usage limit reached/);
+			expect(requests).toBe(1);
+		} finally {
+			server.stop(true);
+		}
+	}, 10_000);
+
+	it("should still retry a 429 with a short retry-after", async () => {
+		let requests = 0;
+		const server = Bun.serve({
+			port: 0,
+			fetch: () => {
+				requests++;
+				if (requests === 1) return Response.json({ error: "busy" }, { status: 429, headers: { "retry-after": "0" } });
+				return new Response(
+					`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] })}\n\n`,
+					{ headers: { "content-type": "text/event-stream" } }
+				);
+			},
+		});
+		try {
+			const provider = new OpenAIProvider({ apiKey: "test-key", baseUrl: `http://localhost:${server.port}/v1` });
+			let content = "";
+			for await (const c of provider.stream({ model: "test", messages: [{ role: "user", content: "hi" }] })) {
+				content += c.content ?? "";
+			}
+			expect(content).toBe("ok");
+			expect(requests).toBe(2);
+		} finally {
+			server.stop(true);
+		}
+	});
+});

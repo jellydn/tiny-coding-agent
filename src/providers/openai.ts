@@ -2,12 +2,19 @@ import OpenAI from "openai";
 import type { ModelCapabilities } from "./capabilities.js";
 import { supportsThinking as modelRegistrySupportsThinking } from "./model-registry.js";
 import { buildRequestBody, mapFinishReason, parseStreamedToolCalls, parseToolCalls } from "./openai-protocol.js";
-import { capabilitiesWithCatalogFallback, STREAM_MAX_RETRIES, STREAM_RESPONSE_TIMEOUT_MS } from "./provider-utils.js";
+import {
+	capabilitiesWithCatalogFallback,
+	fetchWithBoundedRetryAfter,
+	STREAM_MAX_RETRIES,
+	STREAM_RESPONSE_TIMEOUT_MS,
+} from "./provider-utils.js";
 import type { ChatOptions, ChatResponse, LLMClient, StreamChunk, ToolCall } from "./types.js";
 
 export interface OpenAIProviderConfig {
 	apiKey: string;
 	baseUrl?: string;
+	/** Headers sent with every request, such as a gateway's session id. */
+	defaultHeaders?: Record<string, string>;
 	/** Override for STREAM_RESPONSE_TIMEOUT_MS. */
 	streamResponseTimeoutMs?: number;
 }
@@ -21,6 +28,8 @@ export class OpenAIProvider implements LLMClient {
 		this._client = new OpenAI({
 			apiKey: config.apiKey,
 			baseURL: config.baseUrl,
+			defaultHeaders: config.defaultHeaders,
+			fetch: fetchWithBoundedRetryAfter,
 		});
 		this._streamResponseTimeoutMs = config.streamResponseTimeoutMs ?? STREAM_RESPONSE_TIMEOUT_MS;
 	}

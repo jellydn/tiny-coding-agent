@@ -28,6 +28,37 @@ export const STREAM_RESPONSE_TIMEOUT_MS = 30_000;
  */
 export const STREAM_MAX_RETRIES = 1;
 
+/** Longest server-requested wait (retry-after) the SDKs may sleep before retrying. */
+export const MAX_RETRY_AFTER_MS = 10_000;
+
+function retryAfterMs(headers: Headers): number | undefined {
+	const ms = Number.parseFloat(headers.get("retry-after-ms") ?? "");
+	if (!Number.isNaN(ms)) return ms;
+	const value = headers.get("retry-after");
+	if (!value) return undefined;
+	const seconds = Number.parseFloat(value);
+	return Number.isNaN(seconds) ? Date.parse(value) - Date.now() : seconds * 1000;
+}
+
+/**
+ * Wrap fetch for the OpenAI and Anthropic SDKs. Both sleep for the full
+ * retry-after the server sends before retrying, with no practical limit, so a
+ * quota 429 with `retry-after: 32521` left the agent "Thinking" for hours.
+ * When the requested wait exceeds MAX_RETRY_AFTER_MS, mark the response
+ * `x-should-retry: false` so the SDK raises the error right away.
+ */
+export const fetchWithBoundedRetryAfter: typeof fetch = Object.assign(
+	async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+		const response = await fetch(input, init);
+		const wait = retryAfterMs(response.headers);
+		if (wait === undefined || wait <= MAX_RETRY_AFTER_MS) return response;
+		const headers = new Headers(response.headers);
+		headers.set("x-should-retry", "false");
+		return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+	},
+	{ preconnect: fetch.preconnect }
+);
+
 /**
  * Safely extract a finite number from an unknown value.
  * Used by every provider to normalize API-specific token counts.
