@@ -38,16 +38,23 @@ export function StatusLine({
 	const { columns: terminalWidth } = useWindowSize();
 	const elements: React.ReactNode[] = [];
 	const [elapsed, setElapsed] = useState(0);
-	const startTimeRef = useRef<number>(Date.now());
+	// The thinking timer counts from the submit; a tool timer counts from that tool's start.
+	const turnStartRef = useRef(0);
+	const toolStartRef = useRef(0);
 
 	useEffect(() => {
-		startTimeRef.current = Date.now();
-	}, []);
+		if (status === "thinking") turnStartRef.current = Date.now();
+	}, [status]);
 
 	useEffect(() => {
-		if ((status === "thinking" || tool) && startTimeRef.current) {
+		if (tool) toolStartRef.current = Date.now();
+	}, [tool]);
+
+	useEffect(() => {
+		if (status === "thinking" || tool) {
 			const updateElapsed = () => {
-				setElapsed((Date.now() - startTimeRef.current) / 1000);
+				const start = tool ? toolStartRef.current : turnStartRef.current;
+				setElapsed((Date.now() - start) / 1000);
 			};
 			updateElapsed();
 			const interval = setInterval(updateElapsed, TIMING.TOOL_TIMER_UPDATE);

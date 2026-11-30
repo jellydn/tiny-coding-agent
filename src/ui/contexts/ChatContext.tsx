@@ -84,9 +84,14 @@ export function ChatProvider({
 		}
 	}, [initialModel]);
 
+	// Reset the UI at once: a stalled provider can take a long time to notice the abort.
 	const cancelActiveRequest = useCallback(() => {
 		abortControllerRef.current?.abort();
 		abortControllerRef.current = null;
+		setThinkingState(false);
+		setStreamingText("");
+		statusLineManager.clearTool();
+		statusLineManager.setStatus(StatusType.READY);
 	}, []);
 
 	const addMessage = useCallback(
@@ -252,20 +257,21 @@ export function ChatProvider({
 					if (wasAborted) addMessage(MessageRole.ASSISTANT, `${finalContent}\n\n*(cancelled)*`);
 					else addMessage(MessageRole.ASSISTANT, finalContent);
 				}
-				statusLineManager.setStatus(wasAborted ? StatusType.READY : StatusType.READY);
 			} catch (err) {
-				if (err instanceof DOMException && err.name === "AbortError") {
+				// SDKs report a cancelled request with their own error types.
+				if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
 					return;
 				}
 				handleChatError(err);
 			} finally {
-				statusLineManager.clearTool();
+				// After a cancel, cancelActiveRequest already reset the UI, and a newer request may own it now.
 				if (abortControllerRef.current === controller) {
 					abortControllerRef.current = null;
+					statusLineManager.clearTool();
+					setThinking(false);
+					setStreamingText("");
+					statusLineManager.setStatus(StatusType.READY);
 				}
-				setThinking(false);
-				setStreamingText("");
-				statusLineManager.setStatus(StatusType.READY);
 			}
 		},
 		[agent, currentModel, addMessage, handleChatError]
