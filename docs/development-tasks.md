@@ -31,9 +31,13 @@ brew install just
 All commands work with both `make` and `just`:
 
 ### Development
-- `make dev` / `just dev` - Run in watch mode
-- `make build` / `just build` - Build the binary (creates `tiny-agent` and `tiny-agent-dev` symlink)
+- `make dev` / `just dev` - Generate version metadata and run in watch mode
+- `make build` / `just build` - Generate required files and build the binary (creates `tiny-agent` and `tiny-agent-dev` symlink)
+- `make generate` / `just generate` - Generate version metadata and embedded skills
+- `make generate-version` / `just generate-version` - Generate version metadata
 - `make generate-skills` / `just generate-skills` - Generate embedded skills
+
+The package scripts generate `src/utils/version-constant.ts` before dev, build, test, and typecheck commands. Use the task-runner recipes or corresponding `bun run` scripts so this generated file exists.
 
 ### Testing
 - `make test` / `just test` - Run all tests
@@ -58,7 +62,7 @@ All commands work with both `make` and `just`:
 - `make release-major` / `just release-major` - Release major version (X.y.z)
 
 ### Utilities
-- `make install` / `just install` - Install dependencies
+- `make install` / `just install` - Install dependencies and generate version metadata and embedded skills
 - `make clean` / `just clean` - Clean build artifacts
 - `make cycle` / `just cycle` - Full development cycle (clean, install, build, test)
 

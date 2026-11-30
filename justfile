@@ -7,8 +7,8 @@ default:
     @just --list
 
 # Run in watch mode
-dev: generate
-    bun --watch index.ts
+dev:
+    bun run dev
 
 # Generate embedded skills
 generate-skills:
@@ -19,18 +19,22 @@ generate:
     bun run generate:version
     bun run generate:skills
 
+# Generate build metadata
+generate-version:
+    bun run generate:version
+
 # Build the binary
-build: generate
-    bun build index.ts --compile --outfile=tiny-agent
+build:
+    bun run build
     ln -sf tiny-agent tiny-agent-dev
 
 # Run all tests
 test:
-    bun test
+    bun run test
 
 # Run tests in watch mode
 test-watch:
-    bun test --watch
+    bun run test:watch
 
 # Run specific test file (e.g., just test-file tools/file.test.ts)
 test-file FILE:
@@ -41,8 +45,8 @@ test-pattern PATTERN:
     bun test {{PATTERN}}
 
 # Type check
-typecheck: generate
-    bun run tsc --noEmit
+typecheck:
+    bun run typecheck
 
 # Lint code
 lint:

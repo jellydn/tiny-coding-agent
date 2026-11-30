@@ -2,13 +2,14 @@
 # Requires: make (usually pre-installed on Unix systems)
 
 .DEFAULT_GOAL := help
-.PHONY: help dev generate generate-skills build test test-watch typecheck lint lint-fix format format-check pre release-patch release-minor release-major install clean cycle check
+.PHONY: help dev generate generate-version generate-skills build test test-watch typecheck lint lint-fix format format-check pre release-patch release-minor release-major install clean cycle check
 
 # Default target: show help
 help:
 	@echo "Available targets:"
 	@echo "  make dev              - Run in watch mode"
 	@echo "  make generate         - Generate version constant and embedded skills"
+	@echo "  make generate-version - Generate version constant"
 	@echo "  make generate-skills  - Generate embedded skills"
 	@echo "  make build            - Build the binary"
 	@echo "  make test             - Run all tests"
@@ -28,8 +29,8 @@ help:
 	@echo "  make check            - Quick check (lint + typecheck)"
 
 # Run in watch mode
-dev: generate
-	bun --watch index.ts
+dev:
+	bun run dev
 
 # Generate embedded skills
 generate-skills:
@@ -40,22 +41,26 @@ generate:
 	bun run generate:version
 	bun run generate:skills
 
+# Generate build metadata
+generate-version:
+	bun run generate:version
+
 # Build the binary
-build: generate
-	bun build index.ts --compile --outfile=tiny-agent
+build:
+	bun run build
 	ln -sf tiny-agent tiny-agent-dev
 
 # Run all tests
 test:
-	bun test
+	bun run test
 
 # Run tests in watch mode
 test-watch:
-	bun test --watch
+	bun run test:watch
 
 # Type check
-typecheck: generate
-	bun run tsc --noEmit
+typecheck:
+	bun run typecheck
 
 # Lint code
 lint:

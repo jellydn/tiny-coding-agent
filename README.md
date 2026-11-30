@@ -758,7 +758,7 @@ bun run generate:version
 bun run generate:skills
 ```
 
-`make install` does the same. The `dev`, `build`, `typecheck`, and `check` recipes in both the justfile and the Makefile regenerate the files automatically. Run `just generate` or `make generate` to regenerate them after you change skills or the version.
+`make install` does the same. The `dev`, `build`, `test`, and `typecheck` package scripts (and the Make and Just recipes that call them) regenerate the version file automatically, and `build` also regenerates the skills file. Run `just generate` or `make generate` to regenerate both after you change skills or the version.
 
 ### Using Make or Just
 
