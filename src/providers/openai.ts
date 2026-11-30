@@ -2,23 +2,27 @@ import OpenAI from "openai";
 import type { ModelCapabilities } from "./capabilities.js";
 import { supportsThinking as modelRegistrySupportsThinking } from "./model-registry.js";
 import { buildRequestBody, mapFinishReason, parseStreamedToolCalls, parseToolCalls } from "./openai-protocol.js";
-import { capabilitiesWithCatalogFallback } from "./provider-utils.js";
+import { capabilitiesWithCatalogFallback, STREAM_RESPONSE_TIMEOUT_MS } from "./provider-utils.js";
 import type { ChatOptions, ChatResponse, LLMClient, StreamChunk, ToolCall } from "./types.js";
 
 export interface OpenAIProviderConfig {
 	apiKey: string;
 	baseUrl?: string;
+	/** Override for STREAM_RESPONSE_TIMEOUT_MS. */
+	streamResponseTimeoutMs?: number;
 }
 
 export class OpenAIProvider implements LLMClient {
 	private _client: OpenAI;
 	private _capabilitiesCache = new Map<string, ModelCapabilities>();
+	private _streamResponseTimeoutMs: number;
 
 	constructor(config: OpenAIProviderConfig) {
 		this._client = new OpenAI({
 			apiKey: config.apiKey,
 			baseURL: config.baseUrl,
 		});
+		this._streamResponseTimeoutMs = config.streamResponseTimeoutMs ?? STREAM_RESPONSE_TIMEOUT_MS;
 	}
 
 	async chat(options: ChatOptions): Promise<ChatResponse> {
@@ -42,7 +46,7 @@ export class OpenAIProvider implements LLMClient {
 		const requestBody = buildRequestBody(options, true);
 		const stream = await this._client.chat.completions.create(
 			requestBody as unknown as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
-			{ signal: options.signal }
+			{ signal: options.signal, timeout: this._streamResponseTimeoutMs }
 		);
 
 		const toolCallsBuffer: Map<number, { id: string; name: string; args: string }> = new Map();

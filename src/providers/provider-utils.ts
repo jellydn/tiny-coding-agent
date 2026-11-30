@@ -15,6 +15,13 @@ import { getModelCapabilitiesFromCatalog } from "./models-dev.js";
 import type { TokenUsage } from "./types.js";
 
 /**
+ * How long a streaming request may wait for the server to start its response.
+ * The OpenAI and Anthropic SDKs stop this timer once response headers arrive,
+ * so it catches a stalled server without limiting slow generation afterwards.
+ */
+export const STREAM_RESPONSE_TIMEOUT_MS = 60_000;
+
+/**
  * Safely extract a finite number from an unknown value.
  * Used by every provider to normalize API-specific token counts.
  */

@@ -80,3 +80,66 @@ describe("OpenAIProvider capabilities", () => {
 		expect(reasonCaps.supportsSystemPrompt).toBe(true);
 	});
 });
+
+describe("OpenAIProvider stream response timeout", () => {
+	const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
+		`data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+	const options = { model: "test", messages: [{ role: "user" as const, content: "hi" }] };
+
+	it("should fail when the server does not start a response", async () => {
+		let requests = 0;
+		const server = Bun.serve({
+			port: 0,
+			fetch: () => {
+				requests++;
+				return new Promise<Response>(() => {});
+			},
+		});
+		try {
+			const provider = new OpenAIProvider({
+				apiKey: "test-key",
+				baseUrl: `http://localhost:${server.port}/v1`,
+				streamResponseTimeoutMs: 100,
+			});
+			const consume = async () => {
+				for await (const _ of provider.stream(options)) {
+					// drain
+				}
+			};
+			await expect(consume()).rejects.toThrow(/timed out/i);
+			expect(requests).toBeGreaterThan(0);
+		} finally {
+			server.stop(true);
+		}
+	}, 15_000);
+
+	it("should not limit a response that starts in time but streams slowly", async () => {
+		const server = Bun.serve({
+			port: 0,
+			fetch: () => {
+				const encoder = new TextEncoder();
+				const body = new ReadableStream({
+					async start(controller) {
+						controller.enqueue(encoder.encode(chunk({ role: "assistant", content: "slow " })));
+						await Bun.sleep(400);
+						controller.enqueue(encoder.encode(chunk({ content: "answer" }, "stop")));
+						controller.close();
+					},
+				});
+				return new Response(body, { headers: { "content-type": "text/event-stream" } });
+			},
+		});
+		try {
+			const provider = new OpenAIProvider({
+				apiKey: "test-key",
+				baseUrl: `http://localhost:${server.port}/v1`,
+				streamResponseTimeoutMs: 100,
+			});
+			let content = "";
+			for await (const c of provider.stream(options)) content += c.content ?? "";
+			expect(content).toBe("slow answer");
+		} finally {
+			server.stop(true);
+		}
+	});
+});

@@ -9,7 +9,7 @@ import {
 } from "./anthropic-converters.js";
 import type { ModelCapabilities } from "./capabilities.js";
 import { supportsThinking as modelRegistrySupportsThinking } from "./model-registry.js";
-import { capabilitiesWithCatalogFallback } from "./provider-utils.js";
+import { capabilitiesWithCatalogFallback, STREAM_RESPONSE_TIMEOUT_MS } from "./provider-utils.js";
 import type { ChatOptions, ChatResponse, LLMClient, StreamChunk, ToolCall } from "./types.js";
 
 export interface AnthropicProviderConfig {
@@ -63,14 +63,17 @@ export class AnthropicProvider implements LLMClient {
 
 		const thinking = buildThinkingConfig(options.thinking?.enabled ?? false, options.thinking?.budgetTokens);
 
-		const stream = this._client.messages.stream({
-			model: options.model,
-			max_tokens: options.maxTokens ?? 4096,
-			system,
-			messages,
-			tools: options.tools?.length ? convertTools(options.tools) : undefined,
-			thinking,
-		});
+		const stream = this._client.messages.stream(
+			{
+				model: options.model,
+				max_tokens: options.maxTokens ?? 4096,
+				system,
+				messages,
+				tools: options.tools?.length ? convertTools(options.tools) : undefined,
+				thinking,
+			},
+			{ timeout: STREAM_RESPONSE_TIMEOUT_MS }
+		);
 
 		const abortHandler = () => {
 			stream.controller.abort();
