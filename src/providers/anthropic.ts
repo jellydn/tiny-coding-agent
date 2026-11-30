@@ -43,7 +43,6 @@ export class AnthropicProvider implements LLMClient {
 				system,
 				messages,
 				tools: options.tools?.length ? convertTools(options.tools) : undefined,
-				temperature: options.temperature,
 				thinking,
 			},
 			{ signal: options.signal }
@@ -70,7 +69,6 @@ export class AnthropicProvider implements LLMClient {
 			system,
 			messages,
 			tools: options.tools?.length ? convertTools(options.tools) : undefined,
-			temperature: options.temperature,
 			thinking,
 		});
 
