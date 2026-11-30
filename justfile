@@ -7,15 +7,20 @@ default:
     @just --list
 
 # Run in watch mode
-dev:
+dev: generate
     bun --watch index.ts
 
 # Generate embedded skills
 generate-skills:
     bun run scripts/generate-embedded-skills.ts
 
+# Generate gitignored source files (version constant and embedded skills)
+generate:
+    bun run generate:version
+    bun run generate:skills
+
 # Build the binary
-build: generate-skills
+build: generate
     bun build index.ts --compile --outfile=tiny-agent
     ln -sf tiny-agent tiny-agent-dev
 
@@ -36,24 +41,24 @@ test-pattern PATTERN:
     bun test {{PATTERN}}
 
 # Type check
-typecheck:
+typecheck: generate
     bun run tsc --noEmit
 
 # Lint code
 lint:
-    biome check .
+    bun run lint
 
 # Lint and auto-fix issues
 lint-fix:
-    biome check --write --unsafe .
+    bun run lint:fix
 
 # Format code
 format:
-    biome format . --write
+    bun run format
 
 # Check formatting without modifying files
 format-check:
-    biome format .
+    bun run format:check
 
 # Quick check: lint and type check
 check: lint typecheck
@@ -73,8 +78,8 @@ release-minor: pre
 release-major: pre
     bunx bumpp major --yes
 
-# Install dependencies
-install:
+# Install dependencies and generate gitignored source files
+install: && generate
     bun install
 
 # Clean build artifacts

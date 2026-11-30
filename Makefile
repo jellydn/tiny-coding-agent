@@ -2,12 +2,13 @@
 # Requires: make (usually pre-installed on Unix systems)
 
 .DEFAULT_GOAL := help
-.PHONY: help dev generate-skills build test test-watch typecheck lint lint-fix format format-check pre release-patch release-minor release-major install clean cycle check
+.PHONY: help dev generate generate-skills build test test-watch typecheck lint lint-fix format format-check pre release-patch release-minor release-major install clean cycle check
 
 # Default target: show help
 help:
 	@echo "Available targets:"
 	@echo "  make dev              - Run in watch mode"
+	@echo "  make generate         - Generate version constant and embedded skills"
 	@echo "  make generate-skills  - Generate embedded skills"
 	@echo "  make build            - Build the binary"
 	@echo "  make test             - Run all tests"
@@ -21,21 +22,26 @@ help:
 	@echo "  make release-patch    - Release patch version"
 	@echo "  make release-minor    - Release minor version"
 	@echo "  make release-major    - Release major version"
-	@echo "  make install          - Install dependencies"
+	@echo "  make install          - Install dependencies and generate files"
 	@echo "  make clean            - Clean build artifacts"
 	@echo "  make cycle            - Full development cycle"
 	@echo "  make check            - Quick check (lint + typecheck)"
 
 # Run in watch mode
-dev:
+dev: generate
 	bun --watch index.ts
 
 # Generate embedded skills
 generate-skills:
 	bun run scripts/generate-embedded-skills.ts
 
+# Generate gitignored source files (version constant and embedded skills)
+generate:
+	bun run generate:version
+	bun run generate:skills
+
 # Build the binary
-build: generate-skills
+build: generate
 	bun build index.ts --compile --outfile=tiny-agent
 	ln -sf tiny-agent tiny-agent-dev
 
@@ -48,24 +54,24 @@ test-watch:
 	bun test --watch
 
 # Type check
-typecheck:
+typecheck: generate
 	bun run tsc --noEmit
 
 # Lint code
 lint:
-	biome check .
+	bun run lint
 
 # Lint and auto-fix issues
 lint-fix:
-	biome check --write --unsafe .
+	bun run lint:fix
 
 # Format code
 format:
-	biome format . --write
+	bun run format
 
 # Check formatting without modifying files
 format-check:
-	biome format .
+	bun run format:check
 
 # Quick check: lint and type check
 check: lint typecheck
@@ -85,9 +91,10 @@ release-minor: pre
 release-major: pre
 	bunx bumpp major --yes
 
-# Install dependencies
+# Install dependencies and generate gitignored source files
 install:
 	bun install
+	$(MAKE) generate
 
 # Clean build artifacts
 clean:

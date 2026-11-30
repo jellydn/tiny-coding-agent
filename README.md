@@ -740,6 +740,26 @@ This project follows the [AGENTS.md](https://agents.md/) standard for guiding co
 - TypeScript conventions and code style
 - Testing patterns with bun:test
 
+### Fresh Clone Setup
+
+Two source files are generated: `src/utils/version-constant.ts` (gitignored, so not in a fresh clone) and `src/skills/embedded-content.ts`. Generate them after you clone, or `dev`, `build`, and type checks fail with `Cannot find module './version-constant.js'`:
+
+```bash
+git clone https://github.com/jellydn/tiny-coding-agent.git
+cd tiny-coding-agent
+just install       # bun install + generate both files
+```
+
+Without Just, run the same steps:
+
+```bash
+bun install
+bun run generate:version
+bun run generate:skills
+```
+
+`make install` does the same. The `dev`, `build`, `typecheck`, and `check` recipes in both the justfile and the Makefile regenerate the files automatically. Run `just generate` or `make generate` to regenerate them after you change skills or the version.
+
 ### Using Make or Just
 
 For easier development, you can use either **Make** (traditional) or **Just** (modern alternative):
