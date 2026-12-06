@@ -119,7 +119,7 @@ describe("prepareContext", () => {
 		});
 
 		it("retrieves memories and builds context with budget", async () => {
-			const store = new MemoryStore({ filePath: TEMP_MEMORY, maxMemories: 10, autoLoad: false });
+			const store = new MemoryStore({ filePath: TEMP_MEMORY, maxMemories: 10 });
 			store.add("TypeScript is used", "project");
 			store.add("Bun is the runtime", "project");
 
@@ -141,7 +141,7 @@ describe("prepareContext", () => {
 		});
 
 		it("invokes wrapRetrieval hook on success", async () => {
-			const store = new MemoryStore({ filePath: TEMP_MEMORY, maxMemories: 10, autoLoad: false });
+			const store = new MemoryStore({ filePath: TEMP_MEMORY, maxMemories: 10 });
 			store.add("test memory", "user");
 
 			let capturedCount: number | undefined;
@@ -166,7 +166,7 @@ describe("prepareContext", () => {
 
 		it("invokes wrapRetrieval hook on error and rethrows", async () => {
 			// Use a broken memoryStore by overriding findRelevant
-			const store = new MemoryStore({ filePath: TEMP_MEMORY, maxMemories: 10, autoLoad: false });
+			const store = new MemoryStore({ filePath: TEMP_MEMORY, maxMemories: 10 });
 			store.add("irrelevant", "user");
 			// Monkey-patch to throw
 			const originalFind = store.findRelevant.bind(store);
@@ -201,7 +201,7 @@ describe("prepareContext", () => {
 		});
 
 		it("works without wrapRetrieval hook (errors propagate directly)", async () => {
-			const store = new MemoryStore({ filePath: TEMP_MEMORY, maxMemories: 10, autoLoad: false });
+			const store = new MemoryStore({ filePath: TEMP_MEMORY, maxMemories: 10 });
 			store.add("irrelevant", "user");
 			store.findRelevant = () => {
 				throw new Error("direct error");

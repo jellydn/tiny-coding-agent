@@ -22,7 +22,6 @@ export interface MemoryStoreOptions {
 	filePath?: string;
 	maxMemories?: number;
 	maxMemoryTokens?: number;
-	autoLoad?: boolean;
 }
 
 export interface ContextStats {
