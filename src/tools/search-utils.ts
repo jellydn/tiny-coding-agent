@@ -84,8 +84,11 @@ function globSource(pattern: string): string {
 		.join("");
 }
 
-/** Whether a path, relative to the search folder, matches a glob pattern. */
-export function matchesGlob(filePath: string, pattern: string): boolean {
-	const normalizedPath = filePath.split(path.sep).join("/");
-	return expandBraces(pattern).some((p) => new RegExp(`^${globSource(p)}$`).test(normalizedPath));
+/**
+ * Compiles a glob pattern once into a test for paths relative to the search
+ * folder; a search calls it once and tests every file with the result.
+ */
+export function compileGlob(pattern: string): (filePath: string) => boolean {
+	const regex = new RegExp(`^(?:${expandBraces(pattern).map(globSource).join("|")})$`);
+	return (filePath) => regex.test(filePath.split(path.sep).join("/"));
 }

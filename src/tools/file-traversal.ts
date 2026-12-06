@@ -12,7 +12,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { GitignorePattern } from "./gitignore.js";
 import { findIgnoreContext, gitignoreChain, isIgnored, loadGitignore } from "./gitignore.js";
-import { MAX_LINE_LENGTH, matchesGlob } from "./search-utils.js";
+import { compileGlob, MAX_LINE_LENGTH } from "./search-utils.js";
 
 /** A file discovered during a walk (directories are only descended into, never surfaced). */
 export interface WalkedEntry {
@@ -147,12 +147,13 @@ export async function searchFiles(
 	results: string[],
 	skipped: string[] = []
 ): Promise<void> {
+	const included = includePattern === undefined ? undefined : compileGlob(includePattern);
+	const byPath = includePattern?.includes("/");
 	await walkFiles({
 		basePath: searchPath,
 		onSkipped: (folder) => skipped.push(folder),
 		onFile: async (entry) => {
-			const subject = includePattern?.includes("/") ? entry.relativePath : entry.name;
-			if (includePattern && !matchesGlob(subject, includePattern)) return;
+			if (included && !included(byPath ? entry.relativePath : entry.name)) return;
 			if (await searchInFile(entry.path, regex, results)) return;
 			// The search path itself cannot be read: the whole search fails.
 			if (entry.path === searchPath) throw walkError("EACCES", searchPath);
@@ -198,11 +199,12 @@ export async function globFiles(
 	results: string[],
 	skipped: string[] = []
 ): Promise<void> {
+	const matches = compileGlob(pattern);
 	await walkFiles({
 		basePath,
 		onSkipped: (folder) => skipped.push(folder),
 		onFile: (entry) => {
-			if (matchesGlob(entry.relativePath, pattern)) {
+			if (matches(entry.relativePath)) {
 				results.push(entry.path);
 			}
 		},
