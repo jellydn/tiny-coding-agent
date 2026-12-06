@@ -1,9 +1,9 @@
 /**
  * This oracle owns the promise that the `grep` and `glob` tools skip exactly
- * the files git ignores, checked on the file list each tool returns, and
- * that `read_file` refuses only relative paths to them. It owns
- * `src/tools/gitignore.ts`, the search walks in `src/tools/file-traversal.ts`
- * (`searchFiles`, `globFiles`), and `readFileTool`.
+ * the files git ignores, checked on the file list each tool returns. It
+ * owns `src/tools/gitignore.ts` and the search walks in
+ * `src/tools/file-traversal.ts` (`searchFiles`, `globFiles`). The read_file
+ * law on the same rules is in `read-file.oracle.ts`.
  *
  * ```ts
  * grepTool.execute({ pattern: ".", path })  // → one line from every file git keeps under path, no other file
@@ -11,8 +11,6 @@
  * globTool.execute({ pattern: "**", path }) // → the same list wherever the project folder lives
  * grepTool.execute({ pattern: ".", path: "<project>/src" }) // → git's kept files under src/, relative rules intact
  * globTool.execute({ pattern: "**", path }) // → every file, when path is in no git work tree
- * readFileTool.execute({ path: "dist/a.js" })  // → refused when git ignores dist/a.js
- * readFileTool.execute({ path: "/abs/dist/a.js" }) // → the file's text, ignored or not
  * either search tool, any .gitignore text     // → success: true
  * ```
  *
@@ -47,11 +45,7 @@
  * repository no `.gitignore` applies, so both tools return every file).
  * Subfolder search: for every search folder inside the project, the tools
  * return git's kept files under that folder, relative to it. No error: for
- * every `.gitignore` text, both tools return `success: true`. read_file: for
- * every file in a git work tree, a relative path is refused exactly when git
- * ignores the file, and an absolute path is read (the tool's own message,
- * "Use absolute path to read outside the repo"; decision by Dung Huynh Duc
- * (GitHub jellydn), 2026-12-05: absolute paths are always read). Where git is
+ * every `.gitignore` text, both tools return `success: true`. Where git is
  * surprising, the laws follow git: a class `[x-a]` holds its first bound,
  * an unclosed `[` makes its line match nothing, under `core.ignoreCase`
  * an escaped capital (`\A`) matches nothing, and a class takes all twelve
@@ -74,10 +68,9 @@
  * parsing a line or building a regular expression; it was reconstructed
  * against real `git ls-files --others --exclude-standard` on 2,500 random
  * projects. The driver builds the project in a fresh git work tree under
- * the OS temp folder (or, for read_file, under the working folder, since a
- * Vitest worker cannot change it), runs the real tools, and records each
- * tool's file list relative to the search folder, or whether read_file
- * succeeded. The check compares them with the model's.
+ * the OS temp folder, runs the real tools, and records each tool's file
+ * list relative to the search folder. The check compares them with the
+ * model's.
  *
  * Limits. Hidden entries and `node_modules` never appear: both tools skip
  * them as policy (file-traversal.ts), so histories do not generate them.
@@ -85,10 +78,10 @@
  * Result caps are out of reach: projects hold at most 12 files.
  */
 
-import { join, relative } from "node:path";
+import { relative } from "node:path";
 import { differs, type Observation, oracleProperty, pass } from "@tanstack/oracles";
-import { readFileTool } from "../src/tools/file-tools.js";
 import { globTool, grepTool } from "../src/tools/search-tools.js";
+import { type Ch, lit, name, path, posix, rule, seg, star, withProject } from "./gitignore-histories.js";
 import {
 	explain,
 	type History,
@@ -97,7 +90,6 @@ import {
 	keptFiles,
 	type Member,
 	type Plan,
-	type PosixName,
 	type Rule,
 	resolve,
 	ruleMatches,
@@ -177,43 +169,6 @@ function hideFirstFile(trace: ReadonlyArray<Observation>) {
 		const view = o.value as ToolView;
 		return o.checkpoint === "grep" && view.success ? { ...o, value: { ...view, files: view.files.slice(1) } } : o;
 	});
-}
-
-// ---------------------------------------------------------------------------
-// Building blocks for constructed histories
-
-type Ch = "a" | "b" | "A" | "x" | "#" | "!" | " " | "\\" | "-" | "1" | "]" | ":" | "^";
-const lit = (c: Ch, esc = false): Token => ({ k: "lit", c, esc });
-const star: Token = { k: "star" };
-const seg = (...toks: Token[]) => ({ globstar: false, toks });
-function rule(parts: ReturnType<typeof seg>[], options: Partial<Omit<Rule, "parts">> = {}): Rule {
-	return { neg: false, lead: false, dirOnly: false, trail: false, ...options, parts };
-}
-const name = (s: string) => [...s] as Ch[];
-/** A set of one `[:name:]`, negated when `neg`. */
-const posix = (n: PosixName, neg = false): Token => ({
-	k: "set",
-	neg,
-	caret: false,
-	members: [{ m: "posix", name: n }],
-});
-const path = (...names: string[]) => names.map(name);
-
-/** A generated project with a chosen file first (so it survives conflicts) and a chosen `.gitignore` set. */
-function withProject(
-	base: History,
-	files: ReturnType<typeof path>[],
-	ignores: { dir: ReturnType<typeof path>; rules: Rule[]; comments?: boolean }[],
-	extra: Partial<History> = {}
-): History {
-	return {
-		...base,
-		files: [...files, ...base.files].slice(0, 12),
-		ignores: ignores.map((ig) => ({ comments: false, raw: [], ...ig })),
-		// A sound `.git` unless the history says otherwise.
-		config: { ...base.config, broken: 0, noConfig: false },
-		...extra,
-	};
 }
 
 // The grammar always draws a token for a segment; `normalizeRule` drops it for a globstar.
@@ -900,103 +855,6 @@ oracleProperty({
 			history: { constructed: "regex-breaking lines" },
 			corrupt: (trace) =>
 				trace.map((o) => (o.checkpoint === "grep" ? { ...o, value: { success: false, error: "x" } } : o)),
-		},
-	],
-	timeout: 300_000,
-});
-
-// ---------------------------------------------------------------------------
-
-const READ_FILE = "read_file refuses only relative paths git ignores";
-
-/**
- * The read_file driver. Vitest workers cannot change the working folder, so
- * the project is built under it and the relative path is taken from it.
- */
-async function readDriver(plan: Plan, observe: (checkpoint: string, value: unknown) => void): Promise<void> {
-	const project = buildProject(plan, process.cwd());
-	try {
-		const target = join(project.root, plan.read.file);
-		const result = await readFileTool.execute({ path: plan.read.absolute ? target : relative(process.cwd(), target) });
-		observe("read_file", { success: result.success });
-	} catch (error) {
-		observe("read_file", { success: false, threw: (error as Error).message });
-	} finally {
-		project.dispose();
-	}
-}
-
-oracleProperty({
-	id: "gitignore/read-file",
-	owns: ["src/tools/gitignore.ts", "src/tools/file-tools.ts#readFileTool"],
-	law: {
-		statement:
-			"For every file in a git work tree, read_file given a relative path refuses it exactly when git ignores it, and read_file given an absolute path reads it; under a broken .git no rule applies.",
-		authority:
-			"src/tools/file-tools.ts, read_file error: 'Use absolute path to read outside the repo'; decision by Dung Huynh Duc (GitHub jellydn), 2026-12-05: absolute paths are always read; decision by Dung Huynh Duc (GitHub jellydn), 2026-12-06: a broken .git is no repository.",
-		limits:
-			"Files named from the rule alphabet, never sensitive names. The project is a git work tree: a Vitest worker cannot change its working folder, the working folder is inside this repository, and read_file rejects '..', so no relative path can reach a folder outside every repository. read_file's name, description, and parameter schema are not covered for now (Decision by Dung Huynh Duc (GitHub jellydn), 2026-12-06).",
-	},
-	histories: {
-		arbitrary: historyArb({ location: false, searchFolder: false, raw: false }),
-		runs: 25,
-		bases: 2,
-		fixedSeeds: [20261205],
-		states: [
-			"relative path to an ignored file",
-			"absolute path to an ignored file",
-			"broken .git, relative path a rule names",
-		],
-		constructed: [
-			{
-				// Root `/b` ignores b; a relative path is refused.
-				name: "relative ignored",
-				enters: ["relative path to an ignored file"],
-				build: (base: History): History =>
-					withProject(base, [path("b"), path("a")], [{ dir: [], rules: [rule([seg(lit("b"))], { lead: true })] }], {
-						read: { file: 0, absolute: false },
-						inRepo: true,
-					}),
-			},
-			{
-				// Root `/b` ignores b; an absolute path still reads it.
-				name: "absolute ignored",
-				enters: ["absolute path to an ignored file"],
-				build: (base: History): History =>
-					withProject(base, [path("b"), path("a")], [{ dir: [], rules: [rule([seg(lit("b"))], { lead: true })] }], {
-						read: { file: 0, absolute: true },
-						inRepo: true,
-					}),
-			},
-			{
-				// `.git` points at a missing folder: no repository, so a relative path to b is read.
-				name: "broken .git, relative",
-				enters: ["broken .git, relative path a rule names"],
-				build: (base: History): History =>
-					withProject(base, [path("b"), path("a")], [{ dir: [], rules: [rule([seg(lit("b"))], { lead: true })] }], {
-						read: { file: 0, absolute: false },
-						inRepo: true,
-						config: { spelling: 0, noise: false, gitFile: true, broken: 1, plain: 0, noConfig: false },
-					}),
-			},
-		],
-	},
-	resolve,
-	reached: (plan) => {
-		if (!explain(plan, plan.read.file).ignored) return [];
-		if (!inWorkTree(plan)) return plan.read.absolute ? [] : ["broken .git, relative path a rule names"];
-		return [plan.read.absolute ? "absolute path to an ignored file" : "relative path to an ignored file"];
-	},
-	model: (plan) => ({ success: plan.read.absolute || !inWorkTree(plan) || !explain(plan, plan.read.file).ignored }),
-	driver: readDriver,
-	check: (_plan, trace, expected) =>
-		differs("read_file", READ_FILE, trace.find((o) => o.checkpoint === "read_file")?.value, expected) ?? pass,
-	calibrations: [
-		{
-			name: "an absolute path is refused",
-			law: READ_FILE,
-			history: { constructed: "absolute ignored" },
-			corrupt: (trace) => trace.map((o) => (o.checkpoint === "read_file" ? { ...o, value: { success: false } } : o)),
 		},
 	],
 	timeout: 300_000,
