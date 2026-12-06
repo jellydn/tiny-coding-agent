@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { z } from "zod";
 import { handleDirError, handleFileError, isSensitiveFile, validateEditString, validatePath } from "./file-utils.js";
-import { findGitignorePatterns, isIgnored } from "./gitignore.js";
+import { isPathIgnored } from "./gitignore.js";
 import type { Tool, ToolResult } from "./types.js";
 
 export { handleDirError, handleFileError, isSensitiveFile, validateEditString, validatePath };
@@ -76,17 +76,12 @@ export const readFileTool: Tool = {
 		}
 
 		try {
-			const resolvedPath = path.resolve(filePath);
-			const gitignorePatterns = await findGitignorePatterns(resolvedPath);
-
-			if (gitignorePatterns.length > 0) {
-				const isFileIgnored = isIgnored(filePath, gitignorePatterns, false);
-				if (isFileIgnored) {
-					return {
-						success: false,
-						error: `File "${filePath}" is ignored by .gitignore. Use absolute path to read outside the repo.`,
-					};
-				}
+			// An absolute path is always read; only a relative path honors .gitignore.
+			if (!path.isAbsolute(filePath) && (await isPathIgnored(filePath, false))) {
+				return {
+					success: false,
+					error: `File "${filePath}" is ignored by .gitignore. Use absolute path to read outside the repo.`,
+				};
 			}
 
 			const content = await fs.readFile(filePath, "utf-8");

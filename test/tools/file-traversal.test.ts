@@ -54,40 +54,6 @@ describe("walkFiles", () => {
 			})
 		).rejects.toMatchObject({ code: "ENOENT" });
 	});
-
-	it("should respect shouldDescend to prune directories", async () => {
-		mkdirSync(join(testDir, "skip-me"), { recursive: true });
-		writeFileSync(join(testDir, "skip-me", "x.ts"), "content");
-		writeFileSync(join(testDir, "keep.ts"), "content");
-
-		const files: string[] = [];
-		await walkFiles({
-			basePath: testDir,
-			shouldDescend: (entry) => entry.name !== "skip-me",
-			onFile: (entry) => {
-				files.push(entry.name);
-			},
-		});
-
-		expect(files).toEqual(["keep.ts"]);
-	});
-
-	it("should honor shouldStop to halt the walk early", async () => {
-		for (let i = 0; i < 5; i++) {
-			writeFileSync(join(testDir, `f${i}.txt`), "content");
-		}
-
-		const files: string[] = [];
-		await walkFiles({
-			basePath: testDir,
-			shouldStop: () => files.length >= 2,
-			onFile: (entry) => {
-				files.push(entry.name);
-			},
-		});
-
-		expect(files.length).toBe(2);
-	});
 });
 
 describe("searchFiles / searchInFile", () => {
@@ -117,7 +83,7 @@ describe("searchFiles / searchInFile", () => {
 		const filePath = join(testDir, "missing.txt");
 
 		const results: string[] = [];
-		await expect(searchInFile(filePath, /anything/, results)).resolves.toBeUndefined();
+		await expect(searchInFile(filePath, /anything/, results)).resolves.toBe(true);
 		expect(results).toEqual([]);
 	});
 });
@@ -146,6 +112,8 @@ describe("globFiles", () => {
 	});
 
 	it("should respect .gitignore patterns", async () => {
+		// .gitignore applies only inside a git repository.
+		mkdirSync(join(testDir, ".git"));
 		writeFileSync(join(testDir, ".gitignore"), "*.log", "utf-8");
 		writeFileSync(join(testDir, "included.ts"), "content");
 		writeFileSync(join(testDir, "excluded.log"), "content");

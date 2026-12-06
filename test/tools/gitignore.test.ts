@@ -1,11 +1,7 @@
-import { beforeEach, describe, expect, it } from "bun:test";
-import { clearPatternCache, findGitignorePatterns, isIgnored, parseGitignore } from "../../src/tools/gitignore.js";
+import { describe, expect, it } from "bun:test";
+import { findIgnoreContext, isIgnored, parseGitignore } from "../../src/tools/gitignore.js";
 
 describe("gitignore", () => {
-	beforeEach(() => {
-		clearPatternCache();
-	});
-
 	describe("parseGitignore()", () => {
 		it("should parse basic patterns", () => {
 			const content = `
@@ -14,7 +10,7 @@ node_modules/
 dist
 .env
 `;
-			const patterns = parseGitignore(content);
+			const patterns = parseGitignore(content, "", false);
 
 			expect(patterns.length).toBe(4);
 		});
@@ -24,7 +20,7 @@ dist
 # This is a comment
 node_modules/ # inline comment
 `;
-			const patterns = parseGitignore(content);
+			const patterns = parseGitignore(content, "", false);
 
 			expect(patterns.length).toBe(1);
 		});
@@ -34,7 +30,7 @@ node_modules/ # inline comment
 *.log
 !important.log
 `;
-			const patterns = parseGitignore(content);
+			const patterns = parseGitignore(content, "", false);
 
 			expect(patterns.length).toBe(2);
 			expect(patterns[0]?.negate).toBe(false);
@@ -46,7 +42,7 @@ node_modules/ # inline comment
 **/*.log
 build/**/*.js
 `;
-			const patterns = parseGitignore(content);
+			const patterns = parseGitignore(content, "", false);
 
 			expect(patterns.length).toBe(2);
 		});
@@ -54,7 +50,7 @@ build/**/*.js
 
 	describe("isIgnored()", () => {
 		function testIgnore(content: string, filePath: string, expected: boolean) {
-			const patterns = parseGitignore(content);
+			const patterns = parseGitignore(content, "", false);
 			const result = isIgnored(filePath, patterns, false);
 			expect(result).toBe(expected);
 		}
@@ -72,7 +68,7 @@ build/**/*.js
 
 		it("should match directory patterns", () => {
 			const content = `node_modules/`;
-			const patterns = parseGitignore(content);
+			const patterns = parseGitignore(content, "", false);
 
 			expect(isIgnored("node_modules", patterns, true)).toBe(true);
 			expect(isIgnored("src/node_modules", patterns, true)).toBe(true);
@@ -80,11 +76,12 @@ build/**/*.js
 
 		it("should match **/*.log patterns in subdirectories", () => {
 			const content = `**/*.log`;
-			const patterns = parseGitignore(content);
+			const patterns = parseGitignore(content, "", false);
 
 			expect(isIgnored("src/error.log", patterns, false)).toBe(true);
 			expect(isIgnored("path/to/file.log", patterns, false)).toBe(true);
-			expect(isIgnored("error.log", patterns, false)).toBe(false);
+			// gitignore(5): "**/foo" matches "foo" anywhere, the same as "foo".
+			expect(isIgnored("error.log", patterns, false)).toBe(true);
 		});
 
 		it("should handle negated patterns", () => {
@@ -92,7 +89,7 @@ build/**/*.js
 *.log
 !important.log
 `;
-			const patterns = parseGitignore(content);
+			const patterns = parseGitignore(content, "", false);
 
 			expect(isIgnored("error.log", patterns, false)).toBe(true);
 			expect(isIgnored("important.log", patterns, false)).toBe(false);
@@ -100,7 +97,7 @@ build/**/*.js
 
 		it("should match exact file patterns", () => {
 			const content = `package.json`;
-			const patterns = parseGitignore(content);
+			const patterns = parseGitignore(content, "", false);
 
 			expect(isIgnored("package.json", patterns, false)).toBe(true);
 			expect(isIgnored("src/package.json", patterns, false)).toBe(true);
@@ -113,7 +110,7 @@ build/
 *.log
 *.tmp
 `;
-			const patterns = parseGitignore(content);
+			const patterns = parseGitignore(content, "", false);
 
 			expect(isIgnored("dist", patterns, true)).toBe(true);
 			expect(isIgnored("build", patterns, true)).toBe(true);
@@ -122,10 +119,9 @@ build/
 		});
 	});
 
-	describe("findGitignorePatterns()", () => {
-		it("should return empty array when no .gitignore exists", async () => {
-			const patterns = await findGitignorePatterns("/tmp");
-			expect(patterns).toEqual([]);
+	describe("findIgnoreContext()", () => {
+		it("should find no repository outside a git work tree", async () => {
+			expect(await findIgnoreContext("/tmp")).toBeUndefined();
 		});
 	});
 
@@ -144,7 +140,7 @@ coverage/
 .nyc_output/
 *.log
 `;
-			const patterns = parseGitignore(content);
+			const patterns = parseGitignore(content, "", false);
 
 			expect(isIgnored("node_modules", patterns, true)).toBe(true);
 			expect(isIgnored("src/node_modules", patterns, true)).toBe(true);
@@ -189,7 +185,7 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 `;
-			const patterns = parseGitignore(content);
+			const patterns = parseGitignore(content, "", false);
 
 			expect(isIgnored("node_modules", patterns, true)).toBe(true);
 			expect(isIgnored("src/node_modules", patterns, true)).toBe(true);

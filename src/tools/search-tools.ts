@@ -1,5 +1,5 @@
 import { globFiles, searchFiles } from "./file-traversal.js";
-import { formatResults, formatSearchError } from "./search-utils.js";
+import { formatResults, formatSearchError, formatSkipped } from "./search-utils.js";
 import type { Tool, ToolResult } from "./types.js";
 
 export const grepTool: Tool = {
@@ -22,7 +22,8 @@ export const grepTool: Tool = {
 			},
 			include: {
 				type: "string",
-				description: "Glob pattern to filter files (e.g., '*.ts' to search only TypeScript files)",
+				description:
+					"Glob pattern to filter files: without '/' it matches the file name at any depth (e.g., '*.ts'); with '/' it matches the path under `path` (e.g., 'src/**/*.ts')",
 			},
 		},
 		required: ["pattern"],
@@ -41,25 +42,18 @@ export const grepTool: Tool = {
 		};
 
 		try {
-			const flags = case_sensitive ? "g" : "gi";
-			const regex = new RegExp(pattern, flags);
+			const regex = new RegExp(pattern, case_sensitive === false ? "i" : "");
 
 			const results: string[] = [];
-			await searchFiles(searchPath ?? ".", regex, include, results);
-
-			if (results.length === 0) {
-				return { success: true, output: "No matches found." };
-			}
-
-			return {
-				success: true,
-				output: formatResults(results),
-			};
+			const skipped: string[] = [];
+			await searchFiles(searchPath ?? ".", regex, include, results, skipped);
+			const found = results.length === 0 ? "No matches found." : formatResults(results);
+			return { success: true, output: found + formatSkipped(skipped) };
 		} catch (err) {
 			if (err instanceof SyntaxError) {
 				return { success: false, error: `Invalid regex pattern: ${pattern}` };
 			}
-			return formatSearchError(err, searchPath, "Search");
+			return formatSearchError(err, searchPath ?? ".");
 		}
 	},
 };
@@ -89,18 +83,12 @@ export const globTool: Tool = {
 
 		try {
 			const results: string[] = [];
-			await globFiles(searchPath ?? ".", pattern, results);
-
-			if (results.length === 0) {
-				return { success: true, output: "No matching files found." };
-			}
-
-			return {
-				success: true,
-				output: formatResults(results),
-			};
+			const skipped: string[] = [];
+			await globFiles(searchPath ?? ".", pattern, results, skipped);
+			const found = results.length === 0 ? "No matching files found." : formatResults(results);
+			return { success: true, output: found + formatSkipped(skipped) };
 		} catch (err) {
-			return formatSearchError(err, searchPath, "Glob search");
+			return formatSearchError(err, searchPath ?? ".");
 		}
 	},
 };
