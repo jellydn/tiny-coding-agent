@@ -24,6 +24,6 @@
 			"@/*": ["./src/*"]
 		}
 	},
-	"include": ["src/**/*", "test/**/*", "index.ts"],
+	"include": ["src/**/*", "test/**/*", "oracles/**/*", "vitest.config.ts", "index.ts"],
 	"exclude": ["node_modules"]
 }
