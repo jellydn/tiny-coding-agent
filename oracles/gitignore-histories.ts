@@ -4,7 +4,22 @@
  * generated base history.
  */
 
-import type { History, PosixName, Rule, Token } from "./gitignore-model.js";
+import type { GitConfig, History, PosixName, Rule, Token } from "./gitignore-model.js";
+
+/** A sound repository whose config writes core.ignoreCase plainly; a history overrides one field. */
+export const SOUND: GitConfig = {
+	spelling: 0,
+	noise: false,
+	gitFile: false,
+	broken: 0,
+	plain: 0,
+	noConfig: false,
+	linked: false,
+	quoted: false,
+	fifoConfig: false,
+	fifoIgnore: false,
+	bom: false,
+};
 
 export type Ch = "a" | "b" | "A" | "x" | "#" | "!" | " " | "\\" | "-" | "1" | "]" | ":" | "^";
 export const lit = (c: Ch, esc = false): Token => ({ k: "lit", c, esc });
@@ -35,7 +50,8 @@ export function withProject(
 		files: [...files, ...base.files].slice(0, 12),
 		ignores: ignores.map((ig) => ({ comments: false, raw: [], ...ig })),
 		// A sound `.git` unless the history says otherwise.
-		config: { ...base.config, broken: 0, noConfig: false },
+		// The rarer config fields are pinned off, so a random base cannot move an older history out of its state.
+		config: { ...SOUND, spelling: base.config.spelling, noise: base.config.noise, gitFile: base.config.gitFile },
 		...extra,
 	};
 }

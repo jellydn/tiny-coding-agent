@@ -12,7 +12,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { GitignorePattern } from "./gitignore.js";
 import { findIgnoreContext, gitignoreChain, isIgnored, loadGitignore } from "./gitignore.js";
-import { compileGlob, MAX_LINE_LENGTH } from "./search-utils.js";
+import { compileGlob, MAX_LINE_LENGTH, type ResultList } from "./search-utils.js";
 
 /** A file discovered during a walk (directories are only descended into, never surfaced). */
 export interface WalkedEntry {
@@ -144,7 +144,7 @@ export async function searchFiles(
 	searchPath: string,
 	regex: RegExp,
 	includePattern: string | undefined,
-	results: string[],
+	results: ResultList,
 	skipped: string[] = []
 ): Promise<void> {
 	const included = includePattern === undefined ? undefined : compileGlob(includePattern);
@@ -168,17 +168,18 @@ export async function searchFiles(
  * read; other read errors are logged and skipped (not thrown) so one bad
  * file doesn't abort the search.
  */
-export async function searchInFile(filePath: string, regex: RegExp, results: string[]): Promise<boolean> {
+export async function searchInFile(filePath: string, regex: RegExp, results: ResultList): Promise<boolean> {
 	try {
 		const content = await fs.readFile(filePath, "utf-8");
-		const lines = content.split("\n");
+		// A file of zero bytes holds no line.
+		const lines = content === "" ? [] : content.split("\n");
 		// The piece after a final newline is not a line.
 		if (content.endsWith("\n")) lines.pop();
 
 		for (const [i, line] of lines.entries()) {
 			if (!regex.test(line)) continue;
 			const shown = line.length > MAX_LINE_LENGTH ? `${line.slice(0, MAX_LINE_LENGTH)}...` : line;
-			results.push(`${filePath}:${i + 1}: ${shown}`);
+			results.add(`${filePath}:${i + 1}: ${shown}`);
 		}
 	} catch (err) {
 		if (denied(err)) return false;
@@ -196,7 +197,7 @@ export async function searchInFile(filePath: string, regex: RegExp, results: str
 export async function globFiles(
 	basePath: string,
 	pattern: string,
-	results: string[],
+	results: ResultList,
 	skipped: string[] = []
 ): Promise<void> {
 	const matches = compileGlob(pattern);
@@ -205,7 +206,7 @@ export async function globFiles(
 		onSkipped: (folder) => skipped.push(folder),
 		onFile: (entry) => {
 			if (matches(entry.relativePath)) {
-				results.push(entry.path);
+				results.add(entry.path);
 			}
 		},
 	});

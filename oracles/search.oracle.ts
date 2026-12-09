@@ -21,8 +21,10 @@
  * `**\/*${ext}` (src/agents/file-analyzer.ts) is short.
  *
  * Two parts decide each answer. The match: a glob is read segment by
- * segment, with `*` and `?` inside one segment, `[ab]` and `[!a]` for one
- * character, `{a,b}` for alternatives, `**` for zero or more folders (one
+ * segment, with `*` and `?` inside one segment, `[ab]`, `[a-c]`, and `[!a]`
+ * for one character (`x-y` a range, as Node's `path.matchesGlob`), `{a,b}`
+ * for alternatives (at most 1024 patterns in all, or the call fails with
+ * "Too many brace alternatives"), `**` for zero or more folders (one
  * or more at the end), and every other character for itself, case exact.
  * The list: every match under the search folder, sorted by path (then by
  * line for grep), with files under a hidden entry or `node_modules` left
@@ -40,7 +42,9 @@
  * inside, `[!a]` is any one character but `a`; decision by Dung Huynh
  * Duc (GitHub jellydn), 2026-12-06: links to files only). Every matching line: for every tree,
  * regex, and `include`, `grep` returns `path:line: text` for exactly the
- * lines the regex matches, empty ones included, each as it is in the file;
+ * lines the regex matches, empty ones included (a file of zero bytes has
+ * none), each as it is in the file; `include` is applied before a file is
+ * opened, so a locked search file it leaves out gives "No matches found.";
  * an `include` without `/` matches the file name at any depth, one with
  * `/` the path under the search folder; lines over 200 characters are cut
  * and end in `...`; case is exact unless `case_sensitive` is false (tool
@@ -67,10 +71,18 @@
  * calls each tool, and records each result with the folder written
  * `<root>`.
  *
+ * A folder link named as the search path is followed (decisions by Dung
+ * Huynh Duc (GitHub jellydn), 2026-12-09: ranges as Node, brace cap,
+ * include first, zero bytes hold no line, folder link followed).
+ *
  * Limits. Trees inside a git repository belong to the gitignore oracle.
  * Patterns never hold a `.` or `..` segment, a backslash, or nested braces.
- * Files are UTF-8 text with `\n` line ends. A search path that is itself
- * a link is not generated. Unreadable files and folders are mode 000 and
+ * Files are UTF-8 text with `\n` line ends. The only search path that is a
+ * link is `ln`, a link to `src`. A folder swapped for a link between the
+ * listing and the read is not covered: the agent runs locally with the
+ * user's own permissions (decision by Dung Huynh Duc (GitHub jellydn),
+ * 2026-12-09). The tools keep only the first 100 results; the memory this
+ * saves is not observed. Unreadable files and folders are mode 000 and
  * need a test runner that is not root, which reads every file. A call that
  * gives no result within 5 s counts as one that threw. Warnings the tools
  * print are not observed. Not part of these laws for now (decision by Dung Huynh Duc (GitHub jellydn), 2026-12-06):
@@ -129,6 +141,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 			else writeFileSync(join(dir, f.path), f.content);
 		}
 		for (const c of [...plan.closed, ...plan.listOnly]) mkdirSync(join(dir, c), { recursive: true });
+		if (plan.searchLink) symlinkSync(join(dir, "src"), join(dir, "ln"));
 		for (const k of plan.links) {
 			mkdirSync(dirname(join(dir, k.path)), { recursive: true });
 			const target = k.to === "file" ? join(dir, k.target.path) : k.to === "folder" ? dir : join(dir, "nowhere");
@@ -289,6 +302,7 @@ const history = (extra: Partial<History>): History => ({
 	closed: [],
 	listOnly: [],
 	calls: [],
+	searchLink: false,
 	...extra,
 });
 
@@ -524,6 +538,89 @@ const constructed = [
 			history({
 				files: [{ ...file("src", "a.ts", ["alpha", "y".repeat(200) as (typeof LINES)[number]]), newline: false }],
 				calls: [grepCall("alpha", 1, null, 3), grepCall("x*", 1, null, 3), globCall(glob(seg("a", ".ts")), 3)],
+			}),
+	},
+	{
+		// ln links to src: a call from ln lists src's files under ln; a call from the top leaves ln out.
+		name: "folder link as search path",
+		enters: ["folder link as search path"],
+		build: (): History =>
+			history({
+				files: [file("src", "a.ts", ["alpha"]), file("src/deep", "a.ts", ["alpha"]), file("lib", "a.ts", ["alpha"])],
+				searchLink: true,
+				calls: [globCall(glob(-1), 4), grepCall("alpha", 1, null, 4), globCall(glob(-1))],
+			}),
+	},
+	{
+		// Eleven brace groups stand for 2048 patterns, over the cap; ten stand for exactly 1024, which still work.
+		name: "too many brace alternatives",
+		enters: ["too many brace alternatives"],
+		build: (): History => {
+			const four = seg("{a,src}", "{a,src}", "{a,src}", "{a,src}");
+			return history({
+				files: [file("", "a.ts", ["alpha"])],
+				calls: [
+					globCall(glob(four, four, seg("{ts,js}", "{ts,js}", "{ts,js}"))),
+					grepCall("alpha", 1, glob(four, four, seg("{ts,js}", "{ts,js}", "{ts,js}"))),
+					globCall(glob(four, four, seg("{ts,js}", "{ts,js}"))),
+					globCall(glob(seg("{a,src}", "{a,src}", "{ts,js}", "*"))),
+				],
+			});
+		},
+	},
+	{
+		// src/a.ts cannot be read: grep from it with include *.js never opens it; with *.ts it is denied.
+		name: "include before denial",
+		enters: ["locked search file that include leaves out"],
+		build: (): History =>
+			history({
+				files: [file("src", "a.ts", ["alpha"], 1, 1)],
+				calls: [grepCall("alpha", 1, glob(seg("*", ".js")), 3), grepCall("alpha", 1, glob(seg("*", ".ts")), 3)],
+			}),
+	},
+	{
+		// A file of zero bytes holds no line; a file of one newline holds one empty line.
+		name: "zero bytes",
+		enters: ["file of zero bytes"],
+		build: (): History =>
+			history({
+				files: [
+					{ ...file("", "a.ts", []), newline: false },
+					file("", "b.TS", []),
+					{ ...file("src", "c.js", []), newline: false },
+				],
+				calls: [grepCall("^$", 1), grepCall("x*", 1, null, 1)],
+			}),
+	},
+	{
+		// [a-c] is a range, so - is not in it; [!a-c] is any other character; [0-9] a digit.
+		name: "ranges",
+		enters: ["set with a range"],
+		build: (): History =>
+			history({
+				files: [
+					file("", "a.ts", ["alpha"]),
+					file("", "b.TS", ["alpha"]),
+					file("", "c.js", ["alpha"]),
+					file("", "f1.ts", ["alpha"]),
+					file("", "x", ["alpha"]),
+				],
+				calls: [
+					globCall(glob(seg("[a-c]", ".ts"))),
+					globCall(glob(seg("f", "[0-9]", ".ts"))),
+					globCall(glob(seg("[!a-c]", "*"))),
+					grepCall("alpha", 1, glob(seg("[a-c]", "*"))),
+				],
+			}),
+	},
+	{
+		// {src/,}a.ts is src/a.ts or a.ts.
+		name: "slash in braces",
+		enters: ["braces with a slash"],
+		build: (): History =>
+			history({
+				files: [file("", "a.ts", ["alpha"]), file("src", "a.ts", ["alpha"]), file("lib", "a.ts", ["alpha"])],
+				calls: [globCall(glob(seg("{src/,}", "a", ".ts"))), grepCall("alpha", 1, glob(seg("{src/,}", "a", ".ts")))],
 			}),
 	},
 ];

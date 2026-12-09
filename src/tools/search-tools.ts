@@ -1,5 +1,5 @@
 import { globFiles, searchFiles } from "./file-traversal.js";
-import { formatResults, formatSearchError, formatSkipped } from "./search-utils.js";
+import { formatResults, formatSearchError, formatSkipped, ResultList } from "./search-utils.js";
 import type { Tool, ToolResult } from "./types.js";
 
 export const grepTool: Tool = {
@@ -44,15 +44,16 @@ export const grepTool: Tool = {
 		try {
 			const regex = new RegExp(pattern, case_sensitive === false ? "i" : "");
 
-			const results: string[] = [];
+			const results = new ResultList();
 			const skipped: string[] = [];
 			await searchFiles(searchPath ?? ".", regex, include, results, skipped);
-			const found = results.length === 0 ? "No matches found." : formatResults(results);
+			const found = results.shown.length === 0 ? "No matches found." : formatResults(results);
 			return { success: true, output: found + formatSkipped(skipped) };
 		} catch (err) {
 			if (err instanceof SyntaxError) {
 				return { success: false, error: `Invalid regex pattern: ${pattern}` };
 			}
+			if (err instanceof RangeError) return { success: false, error: err.message };
 			return formatSearchError(err, searchPath ?? ".");
 		}
 	},
@@ -82,12 +83,13 @@ export const globTool: Tool = {
 		};
 
 		try {
-			const results: string[] = [];
+			const results = new ResultList();
 			const skipped: string[] = [];
 			await globFiles(searchPath ?? ".", pattern, results, skipped);
-			const found = results.length === 0 ? "No matching files found." : formatResults(results);
+			const found = results.shown.length === 0 ? "No matching files found." : formatResults(results);
 			return { success: true, output: found + formatSkipped(skipped) };
 		} catch (err) {
+			if (err instanceof RangeError) return { success: false, error: err.message };
 			return formatSearchError(err, searchPath ?? ".");
 		}
 	},

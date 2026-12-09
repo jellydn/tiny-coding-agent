@@ -40,38 +40,66 @@ export async function findIgnoreContext(startPath: string): Promise<IgnoreContex
 		const gitPath = path.join(dir, ".git");
 		const stats = await fs.stat(gitPath).catch(() => null);
 		if (stats) {
-			const gitDir = stats.isFile() ? await followGitFile(dir, gitPath) : gitPath;
-			return gitDir === undefined ? undefined : { root: dir, ignoreCase: await readIgnoreCase(gitDir) };
+			const pointed = stats.isFile() ? await followGitFile(dir, gitPath) : gitPath;
+			const commonDir = pointed === undefined ? undefined : await gitFolder(pointed);
+			return commonDir === undefined ? undefined : { root: dir, ignoreCase: await readIgnoreCase(commonDir) };
 		}
 		if (path.dirname(dir) === dir) return undefined;
 	}
 }
 
-/** The git folder a linked worktree's `.git` file points at; undefined when git would refuse it. */
+/** The folder a `.git` file's `gitdir:` line points at; undefined without one. */
 async function followGitFile(root: string, gitPath: string): Promise<string | undefined> {
-	const text = await fs.readFile(gitPath, "utf-8").catch(() => "");
-	const pointer = /^gitdir:\s*(.+)$/m.exec(text)?.[1];
-	if (pointer === undefined) return undefined;
-	const gitDir = path.resolve(root, pointer.trim());
-	// git accepts a git folder only: a `HEAD` file beside `objects` and `refs` folders.
-	const kinds = await Promise.all(
-		["HEAD", "objects", "refs"].map((name) => fs.stat(path.join(gitDir, name)).catch(() => null))
+	const pointer = /^gitdir:\s*(.+)$/m.exec(await readRegular(gitPath))?.[1];
+	return pointer === undefined ? undefined : path.resolve(root, pointer.trim());
+}
+
+/**
+ * The common git folder of a git folder, or undefined when git would refuse
+ * it. git accepts a folder with a `HEAD` file whose common folder (itself,
+ * or the one its `commondir` names, as a linked worktree's does) holds
+ * `objects` and `refs` folders.
+ */
+async function gitFolder(gitDir: string): Promise<string | undefined> {
+	const common = (await readRegular(path.join(gitDir, "commondir"))).trim();
+	const commonDir = common === "" ? gitDir : path.resolve(gitDir, common);
+	const [head, objects, refs] = await Promise.all(
+		[path.join(gitDir, "HEAD"), path.join(commonDir, "objects"), path.join(commonDir, "refs")].map((p) =>
+			fs.stat(p).catch(() => null)
+		)
 	);
-	const [head, objects, refs] = kinds;
-	return head?.isFile() && objects?.isDirectory() && refs?.isDirectory() ? gitDir : undefined;
+	return head?.isFile() && objects?.isDirectory() && refs?.isDirectory() ? commonDir : undefined;
+}
+
+/** A regular file's text; "" for anything else, so a named pipe is never opened and waited on. */
+async function readRegular(filePath: string): Promise<string> {
+	const stats = await fs.stat(filePath).catch(() => null);
+	return stats?.isFile() ? fs.readFile(filePath, "utf-8").catch(() => "") : "";
+}
+
+/** A config value as git reads it: quotes removed, and a `#` or `;` outside quotes starts a comment. */
+function configValue(raw: string): string {
+	let out = "";
+	let quoted = false;
+	for (const c of raw) {
+		if (c === '"') quoted = !quoted;
+		else if (!quoted && (c === "#" || c === ";")) break;
+		else out += c;
+	}
+	return out.trim();
 }
 
 /** Reads core.ignoreCase from the repository's config. */
 async function readIgnoreCase(gitDir: string): Promise<boolean> {
 	// Without a readable config, git uses the default: false.
-	const config = await fs.readFile(path.join(gitDir, "config"), "utf-8").catch(() => "");
+	const config = await readRegular(path.join(gitDir, "config"));
 	// The last core.ignorecase entry wins; a key without `=` means true (git-config(1)).
 	const entries = config
 		.split(/^\s*\[/m)
 		.filter((section) => /^\s*core\s*\]/i.test(section))
-		.flatMap((section) => [...section.matchAll(/^\s*ignorecase\s*(?:=\s*(\S*))?\s*$/gim)]);
+		.flatMap((section) => [...section.matchAll(/^\s*ignorecase\s*(?:=(.*))?$/gim)]);
 	const value = entries.at(-1);
-	return value !== undefined && (value[1] === undefined || /^(true|yes|on|1)$/i.test(value[1]));
+	return value !== undefined && (value[1] === undefined || /^(true|yes|on|1)$/i.test(configValue(value[1])));
 }
 
 /**
@@ -81,7 +109,8 @@ async function readIgnoreCase(gitDir: string): Promise<boolean> {
 export function parseGitignore(content: string, base: string, ignoreCase: boolean): GitignorePattern[] {
 	const patterns: GitignorePattern[] = [];
 
-	for (const rawLine of content.split("\n")) {
+	// git skips one UTF-8 byte order mark at the start of the file.
+	for (const rawLine of content.replace(/^\uFEFF/, "").split("\n")) {
 		// Trailing spaces are ignored unless escaped; leading spaces are part of the pattern.
 		let line = rawLine.replace(/\r$/, "");
 		// A space is escaped only by an odd run of backslashes before it (`\\ ` is an escaped backslash, then a
@@ -268,7 +297,7 @@ export function isIgnored(filePath: string, patterns: GitignorePattern[], isDire
 
 /** The rules of one folder's `.gitignore` (none when it has no `.gitignore`). */
 export async function loadGitignore(context: IgnoreContext, dirPath: string): Promise<GitignorePattern[]> {
-	const content = await fs.readFile(path.join(dirPath, ".gitignore"), "utf-8").catch(() => "");
+	const content = await readRegular(path.join(dirPath, ".gitignore"));
 	const base = path.relative(context.root, path.resolve(dirPath)).split(path.sep).join("/");
 	return parseGitignore(content, base, context.ignoreCase);
 }

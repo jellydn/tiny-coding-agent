@@ -224,7 +224,8 @@ describe("globTool", () => {
 
 	it("should respect .gitignore patterns", async () => {
 		// .gitignore applies only inside a git repository.
-		mkdirSync(join(testDir, ".git"));
+		for (const part of ["objects", "refs"]) mkdirSync(join(testDir, ".git", part), { recursive: true });
+		writeFileSync(join(testDir, ".git", "HEAD"), "ref: refs/heads/main\n");
 		writeFileSync(join(testDir, ".gitignore"), "*.log", "utf-8");
 		writeFileSync(join(testDir, "included.ts"), "content");
 		writeFileSync(join(testDir, "excluded.log"), "content");

@@ -166,19 +166,30 @@ export interface GitConfig {
 	readonly noise: boolean;
 	readonly gitFile: boolean;
 	/**
-	 * 0 for a sound `.git`. Otherwise `.git` is a broken file: 1 points at a
-	 * missing folder, 2 has no `gitdir:` line, 3 points at a folder that is
-	 * not a git folder. git refuses each ("not a git repository") and looks
-	 * no further up.
+	 * 0 for a sound `.git`. Otherwise `.git` is broken: 1 a file that points
+	 * at a missing folder, 2 a file with no `gitdir:` line, 3 a file that
+	 * points at a folder that is not a git folder, 4 a folder that is not a
+	 * git folder (an empty `.git` among them). git refuses each ("not a git
+	 * repository") and looks no further up.
 	 */
 	readonly broken: number;
 	/**
-	 * For `broken` 3, what the folder holds, as bits: 1 a valid `HEAD`, 2
-	 * `objects`, 4 `refs`. Never all three, which make a git folder.
+	 * For `broken` 3 and 4, what the folder holds, as bits: 1 a valid `HEAD`,
+	 * 2 `objects`, 4 `refs`. Never all three, which make a git folder.
 	 */
 	readonly plain: number;
 	/** A sound repository without its `config` file: git reads core.ignoreCase as false. */
 	readonly noConfig: boolean;
+	/** `.git` is a linked worktree's file (`git worktree add`): `objects`, `refs`, and `config` are in the common folder. */
+	readonly linked: boolean;
+	/** The value is written quoted, with a comment after it: `ignoreCase = "true" # set`. */
+	readonly quoted: boolean;
+	/** `config` is a named pipe: a special file is left out, so core.ignoreCase is false. */
+	readonly fifoConfig: boolean;
+	/** A named pipe named `.gitignore` in the root, when the root has no `.gitignore`: it holds no rules. */
+	readonly fifoIgnore: boolean;
+	/** Each `.gitignore` starts with a UTF-8 byte order mark, which git skips. */
+	readonly bom: boolean;
 }
 
 export interface History {
@@ -406,9 +417,14 @@ export function historyArb(options: ArbOptions): fc.Arbitrary<History> {
 			spelling: fc.nat({ max: 5 }),
 			noise: rarely(3),
 			gitFile: rarely(3),
-			broken: fc.constantFrom(0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3),
+			broken: fc.constantFrom(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4),
 			plain: fc.nat({ max: 6 }),
 			noConfig: rarely(9),
+			linked: rarely(3),
+			quoted: rarely(3),
+			fifoConfig: rarely(12),
+			fifoIgnore: rarely(12),
+			bom: rarely(4),
 		}),
 		inRepo: options.location ? fc.constantFrom(true, true, true, false) : fc.constant(true),
 		read: fc.record({ file: fc.nat({ max: 11 }), absolute: fc.boolean() }),
@@ -566,7 +582,7 @@ export function resolve(history: History): Plan {
 		files: [...files].sort(),
 		dirs: [...dirSet].filter((d) => d !== "").sort(),
 		ignores,
-		ignoreCase: history.ignoreCase && !history.config.noConfig,
+		ignoreCase: history.ignoreCase && !history.config.noConfig && !history.config.fifoConfig,
 		config: history.config,
 		inRepo: history.inRepo,
 		read: { file: files[history.read.file % files.length] as string, absolute: history.read.absolute },

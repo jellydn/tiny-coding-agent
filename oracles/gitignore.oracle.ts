@@ -81,7 +81,7 @@
 import { relative } from "node:path";
 import { differs, type Observation, oracleProperty, pass } from "@tanstack/oracles";
 import { globTool, grepTool } from "../src/tools/search-tools.js";
-import { type Ch, lit, name, path, posix, rule, seg, star, withProject } from "./gitignore-histories.js";
+import { type Ch, lit, name, path, posix, rule, SOUND, seg, star, withProject } from "./gitignore-histories.js";
 import {
 	explain,
 	type History,
@@ -95,7 +95,7 @@ import {
 	ruleMatches,
 	type Token,
 } from "./gitignore-model.js";
-import { buildProject } from "./gitignore-project.js";
+import { buildProject, within } from "./gitignore-project.js";
 
 /** What a caller sees from one tool: success and the files it reported, relative to the search folder. */
 type ToolView = { success: true; files: string[] } | { success: false; error: string };
@@ -107,7 +107,8 @@ function grepFiles(output: string, search: string): string[] {
 		.map((line) => /^(.*):\d+: /.exec(line)?.[1])
 		.filter((path): path is string => path !== undefined)
 		.map((path) => relative(search, path));
-	return [...new Set(files)].sort();
+	// No dedup: each file holds one line, so a file reported twice is a wrong result the check must see.
+	return files.sort();
 }
 
 function globFilesOf(output: string, search: string): string[] {
@@ -131,8 +132,8 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 			try {
 				const result =
 					tool === "grep"
-						? await grepTool.execute({ pattern: ".", path: project.search })
-						: await globTool.execute({ pattern: "**", path: project.search });
+						? await within(grepTool.execute({ pattern: ".", path: project.search }))
+						: await within(globTool.execute({ pattern: "**", path: project.search }));
 				const view: ToolView = result.success
 					? {
 							success: true,
@@ -196,10 +197,23 @@ const decisions = (plan: Plan) => plan.files.map((f) => explain(plan, f));
 
 /** The states the same-files law depends on, read from the plan through the model. */
 function sameFilesStates(plan: Plan): string[] {
-	if (!inWorkTree(plan))
-		return plan.files.some((f) => explain(plan, f).ignored) ? ["broken .git, a rule would hide a file"] : [];
+	if (!inWorkTree(plan)) {
+		if (!plan.files.some((f) => explain(plan, f).ignored)) return [];
+		return plan.config.broken === 4
+			? ["broken .git, a rule would hide a file", "broken .git folder, a rule would hide a file"]
+			: ["broken .git, a rule would hide a file"];
+	}
 	const ds = decisions(plan);
 	const states: string[] = [];
+	const { config } = plan;
+	const hides = ds.some((d) => d.ignored);
+	if (config.linked && hides) states.push("linked worktree, a rule hides a file");
+	if (
+		config.bom &&
+		ds.some((d) => d.ignored && d.by?.rule === plan.ignores.find((ig) => ig.dir === d.by?.dir)?.rules[0])
+	)
+		states.push("first rule after a byte order mark decides");
+	if (config.fifoIgnore && !plan.ignores.some((ig) => ig.dir === "")) states.push("named pipe as the root .gitignore");
 	if (ds.some((d) => d.ignored && d.by && isAnchored(d.by.rule))) states.push("anchored rule ignores");
 	if (ds.some((d) => d.by && d.by.dir !== "")) states.push("nested .gitignore decides");
 	if (ds.some((d) => !d.ignored && d.by?.rule.neg)) states.push("negation re-includes");
@@ -248,6 +262,9 @@ function sameFilesStates(plan: Plan): string[] {
 	if (folds && !plan.ignoreCase && plan.config.spelling % 6 !== 5) states.push("written false keeps case");
 	if (folds && plan.ignoreCase && plan.config.spelling % 6 === 4) states.push("key without a value folds");
 	if (folds && plan.config.noConfig) states.push("repository without config");
+	if (folds && plan.ignoreCase && config.quoted && config.spelling % 6 !== 4) states.push("quoted value folds");
+	if (folds && plan.ignoreCase && config.linked) states.push("linked worktree, shared config folds");
+	if (folds && config.fifoConfig) states.push("named pipe as config");
 	if (JSON.stringify(keptFiles(plan)) !== JSON.stringify(keptFiles(withoutGlobstars(plan))))
 		states.push("globstar spans zero or several folders");
 	if (namesOwnFolder(plan)) states.push("a rule names its own .gitignore folder");
@@ -295,9 +312,83 @@ oracleProperty({
 			"[: without :] ignores",
 			"broken .git, a rule would hide a file",
 			"repository without config",
+			"linked worktree, a rule hides a file",
+			"linked worktree, shared config folds",
+			"quoted value folds",
+			"first rule after a byte order mark decides",
+			"broken .git folder, a rule would hide a file",
+			"named pipe as config",
+			"named pipe as the root .gitignore",
 		],
 		measured: ["directory-only rule decides", "globstar decides"],
 		constructed: [
+			{
+				// A linked worktree (`git worktree add`); core.ignoreCase in the main repository's config makes `a` ignore A.
+				name: "linked worktree",
+				enters: ["linked worktree, a rule hides a file", "linked worktree, shared config folds", "case folds"],
+				build: (base: History): History =>
+					withProject(base, [path("A"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
+						ignoreCase: true,
+						config: { ...SOUND, linked: true },
+					}),
+			},
+			{
+				// `ignoreCase = "true" # set` is true, so `a` ignores A.
+				name: "quoted value",
+				enters: ["quoted value folds", "case folds"],
+				build: (base: History): History =>
+					withProject(base, [path("A"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
+						ignoreCase: true,
+						config: { ...SOUND, quoted: true },
+					}),
+			},
+			{
+				// The root .gitignore starts with a byte order mark; its first rule `a` still ignores a.
+				name: "byte order mark",
+				enters: ["first rule after a byte order mark decides"],
+				build: (base: History): History =>
+					withProject(base, [path("a"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
+						config: { ...SOUND, bom: true },
+					}),
+			},
+			{
+				// `.git` is an empty folder: git refuses it, so `a` hides nothing.
+				name: "empty .git folder",
+				enters: ["broken .git, a rule would hide a file", "broken .git folder, a rule would hide a file"],
+				build: (base: History): History =>
+					withProject(base, [path("a"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
+						config: { ...SOUND, broken: 4 },
+					}),
+			},
+			{
+				// `.git` holds HEAD and objects but no refs: still not a git folder.
+				name: ".git folder without refs",
+				enters: ["broken .git, a rule would hide a file", "broken .git folder, a rule would hide a file"],
+				build: (base: History): History =>
+					withProject(base, [path("a"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
+						config: { ...SOUND, broken: 4, plain: 3 },
+					}),
+			},
+			{
+				// config is a named pipe: it is left out, so core.ignoreCase is false and `a` keeps A.
+				name: "pipe as config",
+				enters: ["named pipe as config"],
+				build: (base: History): History => ({
+					...withProject(base, [path("A"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
+						ignoreCase: true,
+					}),
+					config: { ...SOUND, fifoConfig: true },
+				}),
+			},
+			{
+				// A named pipe named .gitignore in the root holds no rules; b/.gitignore still hides b/a.
+				name: "pipe as root .gitignore",
+				enters: ["named pipe as the root .gitignore"],
+				build: (base: History): History => ({
+					...withProject(base, [path("a"), path("b", "a")], [{ dir: path("b"), rules: [rule([seg(lit("a"))])] }]),
+					config: { ...SOUND, fifoIgnore: true },
+				}),
+			},
 			{
 				// `/b` ignores the top-level folder b and nothing deeper.
 				name: "root-anchored folder",
@@ -343,7 +434,19 @@ oracleProperty({
 				build: (base: History): History =>
 					withProject(base, [path("A"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
 						ignoreCase: true,
-						config: { spelling: 0, noise: false, gitFile: true, broken: 0, plain: 0, noConfig: false },
+						config: {
+							spelling: 0,
+							noise: false,
+							gitFile: true,
+							broken: 0,
+							plain: 0,
+							noConfig: false,
+							linked: false,
+							quoted: false,
+							fifoConfig: false,
+							fifoIgnore: false,
+							bom: false,
+						},
 					}),
 			},
 			{
@@ -441,7 +544,19 @@ oracleProperty({
 				enters: ["broken .git, a rule would hide a file"],
 				build: (base: History): History =>
 					withProject(base, [path("a"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
-						config: { spelling: 0, noise: false, gitFile: true, broken: 1, plain: 0, noConfig: false },
+						config: {
+							spelling: 0,
+							noise: false,
+							gitFile: true,
+							broken: 1,
+							plain: 0,
+							noConfig: false,
+							linked: false,
+							quoted: false,
+							fifoConfig: false,
+							fifoIgnore: false,
+							bom: false,
+						},
 					}),
 			},
 			{
@@ -450,7 +565,19 @@ oracleProperty({
 				enters: ["broken .git, a rule would hide a file"],
 				build: (base: History): History =>
 					withProject(base, [path("a"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
-						config: { spelling: 0, noise: false, gitFile: true, broken: 2, plain: 0, noConfig: false },
+						config: {
+							spelling: 0,
+							noise: false,
+							gitFile: true,
+							broken: 2,
+							plain: 0,
+							noConfig: false,
+							linked: false,
+							quoted: false,
+							fifoConfig: false,
+							fifoIgnore: false,
+							bom: false,
+						},
 					}),
 			},
 			{
@@ -459,7 +586,19 @@ oracleProperty({
 				enters: ["broken .git, a rule would hide a file"],
 				build: (base: History): History =>
 					withProject(base, [path("a"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
-						config: { spelling: 0, noise: false, gitFile: true, broken: 3, plain: 0, noConfig: false },
+						config: {
+							spelling: 0,
+							noise: false,
+							gitFile: true,
+							broken: 3,
+							plain: 0,
+							noConfig: false,
+							linked: false,
+							quoted: false,
+							fifoConfig: false,
+							fifoIgnore: false,
+							bom: false,
+						},
 					}),
 			},
 			{
@@ -468,7 +607,19 @@ oracleProperty({
 				enters: ["broken .git, a rule would hide a file"],
 				build: (base: History): History =>
 					withProject(base, [path("a"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
-						config: { spelling: 0, noise: false, gitFile: true, broken: 3, plain: 6, noConfig: false },
+						config: {
+							spelling: 0,
+							noise: false,
+							gitFile: true,
+							broken: 3,
+							plain: 6,
+							noConfig: false,
+							linked: false,
+							quoted: false,
+							fifoConfig: false,
+							fifoIgnore: false,
+							bom: false,
+						},
 					}),
 			},
 			{
@@ -477,7 +628,19 @@ oracleProperty({
 				enters: ["broken .git, a rule would hide a file"],
 				build: (base: History): History =>
 					withProject(base, [path("a"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
-						config: { spelling: 0, noise: false, gitFile: true, broken: 3, plain: 5, noConfig: false },
+						config: {
+							spelling: 0,
+							noise: false,
+							gitFile: true,
+							broken: 3,
+							plain: 5,
+							noConfig: false,
+							linked: false,
+							quoted: false,
+							fifoConfig: false,
+							fifoIgnore: false,
+							bom: false,
+						},
 					}),
 			},
 			{
@@ -486,7 +649,19 @@ oracleProperty({
 				enters: ["broken .git, a rule would hide a file"],
 				build: (base: History): History =>
 					withProject(base, [path("a"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
-						config: { spelling: 0, noise: false, gitFile: true, broken: 3, plain: 3, noConfig: false },
+						config: {
+							spelling: 0,
+							noise: false,
+							gitFile: true,
+							broken: 3,
+							plain: 3,
+							noConfig: false,
+							linked: false,
+							quoted: false,
+							fifoConfig: false,
+							fifoIgnore: false,
+							bom: false,
+						},
 					}),
 			},
 			{
@@ -496,7 +671,19 @@ oracleProperty({
 				build: (base: History): History =>
 					withProject(base, [path("A"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
 						ignoreCase: true,
-						config: { spelling: 0, noise: false, gitFile: false, broken: 0, plain: 0, noConfig: true },
+						config: {
+							spelling: 0,
+							noise: false,
+							gitFile: false,
+							broken: 0,
+							plain: 0,
+							noConfig: true,
+							linked: false,
+							quoted: false,
+							fifoConfig: false,
+							fifoIgnore: false,
+							bom: false,
+						},
 					}),
 			},
 			{
@@ -585,7 +772,19 @@ oracleProperty({
 				build: (base: History): History =>
 					withProject(base, [path("A"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
 						ignoreCase: false,
-						config: { spelling: 0, noise: false, gitFile: false, broken: 0, plain: 0, noConfig: false },
+						config: {
+							spelling: 0,
+							noise: false,
+							gitFile: false,
+							broken: 0,
+							plain: 0,
+							noConfig: false,
+							linked: false,
+							quoted: false,
+							fifoConfig: false,
+							fifoIgnore: false,
+							bom: false,
+						},
 					}),
 			},
 			{
@@ -595,7 +794,19 @@ oracleProperty({
 				build: (base: History): History =>
 					withProject(base, [path("A"), path("b")], [{ dir: [], rules: [rule([seg(lit("a"))])] }], {
 						ignoreCase: true,
-						config: { spelling: 4, noise: false, gitFile: false, broken: 0, plain: 0, noConfig: false },
+						config: {
+							spelling: 4,
+							noise: false,
+							gitFile: false,
+							broken: 0,
+							plain: 0,
+							noConfig: false,
+							linked: false,
+							quoted: false,
+							fifoConfig: false,
+							fifoIgnore: false,
+							bom: false,
+						},
 					}),
 			},
 		],
@@ -611,6 +822,16 @@ oracleProperty({
 			law: SAME_FILES,
 			history: { constructed: "nested rule" },
 			corrupt: hideFirstFile,
+		},
+		{
+			name: "grep reports a file twice",
+			law: SAME_FILES,
+			history: { constructed: "nested rule" },
+			corrupt: (trace) =>
+				trace.map((o) => {
+					const v = o.value as ToolView;
+					return o.checkpoint === "grep" && v.success ? { ...o, value: { ...v, files: [v.files[0], ...v.files] } } : o;
+				}),
 		},
 	],
 	timeout: 300_000,

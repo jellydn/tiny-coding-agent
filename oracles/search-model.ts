@@ -72,9 +72,18 @@ export const TOKENS = [
 	"[!a]",
 	"{ts,js}",
 	"{a,src}",
+	"[a-c]",
+	"[!a-c]",
+	"[0-9]",
+	"{src/,}",
 ] as const;
-/** Where a call searches from, relative to the temp folder; `missing` does not exist, `src/a.ts` is a file when generated. */
-export const SEARCH_PATHS = ["", "src", "missing", "src/a.ts"] as const;
+/**
+ * Where a call searches from, relative to the temp folder; `missing` does not exist, `src/a.ts` is a file when
+ * generated, and `ln` is a link to the folder `src` when the history makes it.
+ */
+export const SEARCH_PATHS = ["", "src", "missing", "src/a.ts", "ln"] as const;
+/** The most patterns a glob's braces may stand for (src/tools/search-utils.ts; decision by Dung Huynh Duc (GitHub jellydn), 2026-12-09). */
+export const MAX_BRACE_PATTERNS = 1024;
 
 const idx = (n: number) => fc.nat({ max: n - 1 });
 
@@ -124,6 +133,8 @@ export interface History {
 	/** Folders of DIRS that can be listed but not entered (mode 444): their names show, nothing in them opens. */
 	readonly listOnly: ReadonlyArray<number>;
 	readonly calls: ReadonlyArray<CallSpec>;
+	/** Adds `ln`, a link to the folder `src`, which a call can name as its search path. */
+	readonly searchLink: boolean;
 }
 
 const globArb: fc.Arbitrary<GlobSpec> = fc.record({
@@ -152,7 +163,8 @@ export const historyArb: fc.Arbitrary<History> = fc.record({
 		fc.record({
 			dir: idx(DIRS.length),
 			name: idx(NAMES.length),
-			lines: fc.array(idx(LINES.length), { minLength: 1, maxLength: 3 }),
+			// No lines and no final newline is a file of zero bytes; no lines and a newline is one empty line.
+			lines: fc.array(idx(LINES.length), { maxLength: 3 }),
 			repeat: fc.oneof({ weight: 6, arbitrary: fc.integer({ min: 1, max: 3 }) }, fc.integer({ min: 40, max: 150 })),
 			newline: fc.boolean(),
 			kind: fc.oneof({ weight: 6, arbitrary: fc.constant(0) }, fc.integer({ min: 1, max: 2 })),
@@ -168,6 +180,7 @@ export const historyArb: fc.Arbitrary<History> = fc.record({
 	closed: fc.array(fc.integer({ min: 1, max: DIRS.length - 1 }), { maxLength: 2 }),
 	listOnly: fc.array(fc.integer({ min: 1, max: DIRS.length - 1 }), { maxLength: 1 }),
 	calls: fc.array(callArb, { minLength: 1, maxLength: 4 }),
+	searchLink: fc.boolean(),
 });
 
 // ---------------------------------------------------------------------------
@@ -200,6 +213,7 @@ export interface Plan {
 	/** Folders that can be listed but not entered; never a closed one. */
 	readonly listOnly: ReadonlyArray<string>;
 	readonly calls: ReadonlyArray<Call>;
+	readonly searchLink: boolean;
 }
 
 const globText = (g: GlobSpec) => g.segments.map((s) => (s === -1 ? "**" : s.map((t) => TOKENS[t]).join(""))).join("/");
@@ -249,7 +263,7 @@ export function resolve(h: History): Plan {
 	}
 	const closed = [...new Set(h.closed.map((d) => DIRS[d] as string))];
 	const listOnly = [...new Set(h.listOnly.map((d) => DIRS[d] as string))].filter((d) => !closed.includes(d));
-	return { files: planned, links, closed, listOnly, calls };
+	return { files: planned, links, closed, listOnly, calls, searchLink: h.searchLink };
 }
 
 // ---------------------------------------------------------------------------
@@ -261,6 +275,19 @@ export function expandBraces(pattern: string): string[] {
 	if (!m) return [pattern];
 	const [before, after] = [pattern.slice(0, m.index), pattern.slice(m.index + m[0].length)];
 	return (m[1] as string).split(",").flatMap((alt) => expandBraces(before + alt + after));
+}
+
+/** Whether c is in a set's text: `x-y` is every character from x to y, and a `-` at either end is itself (as Node's path.matchesGlob). */
+function inSet(set: string, c: string): boolean {
+	for (let i = 0; i < set.length; i++) {
+		const lo = set[i] as string;
+		const hi = set[i + 2];
+		if (set[i + 1] === "-" && hi !== undefined) {
+			if (lo <= c && c <= hi) return true;
+			i += 2;
+		} else if (lo === c) return true;
+	}
+	return false;
 }
 
 /** One path segment against one pattern segment: `*` any run, `?` one character, `[ab]`/`[!a]` a set, else itself, case exact. */
@@ -277,7 +304,7 @@ function matchSegment(seg: string, name: string): boolean {
 	if (end > 0) {
 		const negated = seg[1] === "!";
 		const set = seg.slice(negated ? 2 : 1, end);
-		return set.includes(name[0] as string) !== negated && matchSegment(seg.slice(end + 1), name.slice(1));
+		return inSet(set, name[0] as string) !== negated && matchSegment(seg.slice(end + 1), name.slice(1));
 	}
 	return name[0] === c && matchSegment(seg.slice(1), name.slice(1));
 }
@@ -393,7 +420,8 @@ const paths = (plan: Plan) => [
 ];
 
 /** The lines of a file: the text split at each newline, without the empty piece after the final one. */
-const linesOf = (content: string) => content.split("\n").slice(0, content.endsWith("\n") ? -1 : undefined);
+const linesOf = (content: string) =>
+	content === "" ? [] : content.split("\n").slice(0, content.endsWith("\n") ? -1 : undefined);
 
 /** The files grep reads: those that pass `include`, before the unreadable ones are set aside. */
 const grepFiles = (plan: Plan, call: Call & { k: "grep" }) =>
@@ -455,17 +483,38 @@ const validRegex = (source: string) => {
 /** Why a call returns an error instead of a list, or nothing. */
 function failure(plan: Plan, call: Call): string | undefined {
 	if (call.k === "grep" && !validRegex(call.regex)) return `Invalid regex pattern: ${call.regex}`;
+	const glob = call.k === "glob" ? call.pattern : call.include;
+	if (glob !== undefined && expandBraces(glob).length > MAX_BRACE_PATTERNS)
+		return `Too many brace alternatives (more than ${MAX_BRACE_PATTERNS}): ${glob}`;
 	const denied = `Permission denied: ${full(call.at)}`;
 	// A path inside a folder that cannot be entered cannot even be looked at (decision by Dung Huynh Duc (GitHub jellydn), 2026-12-06).
 	if (!reachable(plan, call.at)) return denied;
 	if (!exists(plan, call.at)) return `Path not found: ${full(call.at)}`;
 	if (plan.closed.includes(call.at)) return denied;
-	if (call.k === "grep" && plan.files.some((f) => f.path === call.at && f.kind === "locked")) return denied;
+	// include comes first: a locked search file it does not match is never opened (decision by Dung Huynh Duc (GitHub jellydn), 2026-12-09).
+	if (call.k === "grep" && grepFiles(plan, call).some(([f]) => f.path === call.at && f.kind === "locked"))
+		return denied;
 	return undefined;
 }
 
-/** The whole result of one call. */
+/**
+ * The whole result of one call. A call from `ln`, the link to `src`, follows
+ * it: it gives what a call from `src` gives, with each path under `ln`
+ * (decision by Dung Huynh Duc (GitHub jellydn), 2026-12-09: a folder link
+ * named as the search path is followed).
+ */
 export function expected(plan: Plan, call: Call): Result {
+	if (call.at !== "ln" || !plan.searchLink) return expectedAt(plan, call);
+	const [from, to] = [full("src"), full("ln")];
+	const swap = (text: string | undefined) => {
+		const t = text?.replaceAll(`${from}/`, `${to}/`);
+		return t?.endsWith(from) ? t.slice(0, -from.length) + to : t;
+	};
+	const r = expectedAt(plan, { ...call, at: "src" });
+	return r.success ? { success: true, output: swap(r.output) } : { success: false, error: swap(r.error) };
+}
+
+function expectedAt(plan: Plan, call: Call): Result {
 	const error = failure(plan, call);
 	if (error) return { success: false, error };
 	const found = matches(plan, call);
@@ -491,6 +540,20 @@ export function reached(plan: Plan): string[] {
 	if (plan.files.some((f) => !f.content.endsWith("\n") && f.content !== "")) out.add("file without a final newline");
 	for (const call of plan.calls) {
 		const result = expected(plan, call);
+		if (call.at === "ln" && plan.searchLink && result.success) out.add("folder link as search path");
+		if (!result.success && result.error?.startsWith("Too many brace")) out.add("too many brace alternatives");
+		if (
+			call.k === "grep" &&
+			call.include !== undefined &&
+			plan.files.some((f) => f.path === call.at && f.kind === "locked") &&
+			result.success
+		)
+			out.add("locked search file that include leaves out");
+		if (call.k === "grep" && grepFiles(plan, call).some(([f]) => f.content === "") && result.success)
+			out.add("file of zero bytes");
+		const g = call.k === "glob" ? call.pattern : call.include;
+		if (result.success && g && /\[!?[^\]]-/.test(g) && matches(plan, call).length > 0) out.add("set with a range");
+		if (result.success && g?.includes("{src/,}") && matches(plan, call).length > 0) out.add("braces with a slash");
 		if (!result.success)
 			out.add(
 				call.k === "grep" && !validRegex(call.regex)
@@ -523,9 +586,7 @@ export function reached(plan: Plan): string[] {
 			matches(plan, call).some((m) => plan.files.some((f) => f.kind === "locked" && full(f.path) === m))
 		)
 			out.add("unreadable file listed by glob");
-		if (
-			plan.files.some((f) => f.kind === "fifo" && (f.path === call.at || (visible(f.path) && under(call.at, f.path))))
-		)
+		if (plan.files.some((f) => f.kind === "fifo" && (f.path === call.at || seen(plan, call.at, f.path))))
 			out.add(
 				plan.files.some((f) => f.kind === "fifo" && f.path === call.at) ? "pipe as search path" : "pipe in the tree"
 			);

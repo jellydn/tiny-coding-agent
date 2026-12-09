@@ -14,14 +14,21 @@ export const MAX_RESULTS = 100;
 /** Maximum line length before truncating output lines. */
 export const MAX_LINE_LENGTH = 200;
 
-/**
- * Format search results with truncation when they exceed the limit.
- */
-export function formatResults(results: string[], maxResults: number = MAX_RESULTS): string {
-	const truncated = results.length > maxResults;
-	const output = results.slice(0, maxResults).join("\n");
+/** The results of one search: the first MAX_RESULTS it found, kept, and how many more it found. */
+export class ResultList {
+	readonly shown: string[] = [];
+	more = 0;
 
-	return truncated ? `${output}\n\n... (${results.length - maxResults} more results truncated)` : output;
+	add(result: string): void {
+		if (this.shown.length < MAX_RESULTS) this.shown.push(result);
+		else this.more++;
+	}
+}
+
+/** The shown results, then the exact number left out. */
+export function formatResults(results: ResultList): string {
+	const output = results.shown.join("\n");
+	return results.more > 0 ? `${output}\n\n... (${results.more} more results truncated)` : output;
 }
 
 /** Names each path a search could not read, one line each after the results, so the model sees it. */
@@ -40,16 +47,42 @@ export function formatSearchError(err: unknown, searchPath: string): { success: 
 	return { success: false, error: `${missing ? "Path not found" : "Permission denied"}: ${searchPath}` };
 }
 
-/** `{a,b}` stands for each alternative in turn; `src/*.{ts,tsx}` is `src/*.ts` or `src/*.tsx`. */
+/** The most patterns a glob's braces may stand for; each group multiplies them. */
+export const MAX_BRACE_PATTERNS = 1024;
+
+/**
+ * `{a,b}` stands for each alternative in turn; `src/*.{ts,tsx}` is `src/*.ts` or `src/*.tsx`. Throws a
+ * RangeError, before expanding, when the groups stand for more than MAX_BRACE_PATTERNS patterns.
+ */
 function expandBraces(pattern: string): string[] {
-	const m = /\{([^{}]*)\}/.exec(pattern);
-	if (!m) return [pattern];
-	const before = pattern.slice(0, m.index);
-	const after = pattern.slice(m.index + m[0].length);
-	return (m[1] as string).split(",").flatMap((alt) => expandBraces(before + alt + after));
+	const count = [...pattern.matchAll(/\{([^{}]*)\}/g)].reduce((n, m) => n * (m[1] as string).split(",").length, 1);
+	if (count > MAX_BRACE_PATTERNS)
+		throw new RangeError(`Too many brace alternatives (more than ${MAX_BRACE_PATTERNS}): ${pattern}`);
+	const expand = (p: string): string[] => {
+		const m = /\{([^{}]*)\}/.exec(p);
+		if (!m) return [p];
+		const before = p.slice(0, m.index);
+		const after = p.slice(m.index + m[0].length);
+		return (m[1] as string).split(",").flatMap((alt) => expand(before + alt + after));
+	};
+	return expand(pattern);
 }
 
 const escapeRegex = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+
+/** A set's text as a regex class body: `x-y` is a range (one with x after y holds nothing), any other character itself. */
+function setSource(set: string): string {
+	let out = "";
+	for (let i = 0; i < set.length; i++) {
+		const lo = set[i] as string;
+		const hi = set[i + 2];
+		if (set[i + 1] === "-" && hi !== undefined) {
+			if (lo <= hi) out += `${escapeRegex(lo)}-${escapeRegex(hi)}`;
+			i += 2;
+		} else out += escapeRegex(lo);
+	}
+	return out;
+}
 
 /** One path segment: `*` any run, `?` one character, `[ab]` or `[!a]` one character of a set, anything else itself. */
 function segmentSource(segment: string): string {
@@ -61,7 +94,8 @@ function segmentSource(segment: string): string {
 		else if (c === "?") out += "[^/]";
 		else if (end !== -1) {
 			const negated = segment[i + 1] === "!";
-			out += `[${negated ? "^/" : ""}${escapeRegex(segment.slice(negated ? i + 2 : i + 1, end))}]`;
+			const body = setSource(segment.slice(negated ? i + 2 : i + 1, end));
+			out += negated ? `[^/${body}]` : body === "" ? "(?!)" : `[${body}]`;
 			i = end;
 		} else out += escapeRegex(c);
 	}

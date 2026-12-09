@@ -5,13 +5,29 @@
  * `.gitignore`, outside the work tree.
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, constants, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GitConfig, Plan } from "./gitignore-model.js";
 
 /** Every file holds one line, so a grep for `.` reports each file exactly once. */
 export const FILE_CONTENT = "MARK\n";
+
+/** How long one tool call may take; a call still waiting then (on a pipe, say) is recorded as having thrown. */
+export const CALL_BOUND_MS = 5000;
+
+/** The call's result, or a throw once CALL_BOUND_MS pass without one. */
+export async function within<T>(run: Promise<T>): Promise<T> {
+	let timer: NodeJS.Timeout | undefined;
+	const bound = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new Error(`no result within ${CALL_BOUND_MS} ms`)), CALL_BOUND_MS);
+	});
+	try {
+		return await Promise.race([run, bound]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
 
 export interface Project {
 	/** The git work tree. */
@@ -37,7 +53,8 @@ function configText(ignoreCase: boolean, config: GitConfig): string {
 	const i = config.spelling % TRUE_SPELLINGS.length;
 	const key = KEY_SPELLINGS[i];
 	const value = ignoreCase ? TRUE_SPELLINGS[i] : FALSE_SPELLINGS[i];
-	const entry = value === undefined ? "" : value === "" ? `\t${key}\n` : `\t${key} = ${value}\n`;
+	const shown = config.quoted ? `"${value}" # set` : value;
+	const entry = value === undefined ? "" : value === "" ? `\t${key}\n` : `\t${key} = ${shown}\n`;
 	const noise = config.noise ? `[user]\n\tignorecase = ${!ignoreCase}\n` : "";
 	return `[core]\n${entry}${noise}`;
 }
@@ -48,27 +65,48 @@ export function buildProject(plan: Plan, under = tmpdir()): Project {
 	const parent = join(base, plan.parent);
 	const root = join(parent, "proj");
 	mkdirSync(root, { recursive: true });
-	if (plan.inRepo && plan.config.broken !== 0) {
-		const plain = join(base, "plain");
+	const { config } = plan;
+	const pipes: string[] = [];
+	const pipe = (at: string) => {
+		execFileSync("mkfifo", [at]);
+		pipes.push(at);
+	};
+	if (plan.inRepo && config.broken !== 0) {
+		const plain = config.broken === 4 ? join(root, ".git") : join(base, "plain");
 		mkdirSync(plain);
-		if (plan.config.plain & 1) writeFileSync(join(plain, "HEAD"), "ref: refs/heads/main\n");
-		if (plan.config.plain & 2) mkdirSync(join(plain, "objects"));
-		if (plan.config.plain & 4) mkdirSync(join(plain, "refs"));
+		if (config.plain & 1) writeFileSync(join(plain, "HEAD"), "ref: refs/heads/main\n");
+		if (config.plain & 2) mkdirSync(join(plain, "objects"));
+		if (config.plain & 4) mkdirSync(join(plain, "refs"));
 		const pointers = [`gitdir: ${join(base, "missing")}\n`, "not a pointer\n", `gitdir: ${join(base, "plain")}\n`];
-		writeFileSync(join(root, ".git"), pointers[plan.config.broken - 1] as string);
+		if (config.broken !== 4) writeFileSync(join(root, ".git"), pointers[config.broken - 1] as string);
 	} else if (plan.inRepo) {
-		const gitDir = plan.config.gitFile ? join(base, "gitdir") : join(root, ".git");
-		execFileSync("git", ["init", "-q", ...(plan.config.gitFile ? ["--separate-git-dir", gitDir] : []), root]);
-		if (plan.config.noConfig) rmSync(join(gitDir, "config"));
-		else appendFileSync(join(gitDir, "config"), configText(plan.ignoreCase, plan.config));
+		// The folder that holds `config`: the main repository's for a linked worktree.
+		let gitDir = join(root, ".git");
+		if (config.linked) {
+			gitDir = join(base, "main", ".git");
+			execFileSync("git", ["init", "-q", join(base, "main")]);
+			execFileSync("git", ["-C", join(base, "main"), "worktree", "add", "-q", "--orphan", "-b", "wt", root]);
+		} else if (config.gitFile) {
+			gitDir = join(base, "gitdir");
+			execFileSync("git", ["init", "-q", "--separate-git-dir", gitDir, root]);
+		} else execFileSync("git", ["init", "-q", root]);
+		if (config.noConfig || config.fifoConfig) rmSync(join(gitDir, "config"));
+		if (config.fifoConfig) pipe(join(gitDir, "config"));
+		else if (!config.noConfig) appendFileSync(join(gitDir, "config"), configText(plan.ignoreCase, config));
 	}
+	const bom = config.bom ? "\uFEFF" : "";
 	if (plan.outerText) writeFileSync(join(parent, ".gitignore"), plan.outerText);
 	for (const dir of plan.dirs) mkdirSync(join(root, dir), { recursive: true });
 	for (const file of plan.files) writeFileSync(join(root, file), FILE_CONTENT);
-	for (const ig of plan.ignores) writeFileSync(join(root, ig.dir, ".gitignore"), ig.text);
+	for (const ig of plan.ignores) writeFileSync(join(root, ig.dir, ".gitignore"), bom + ig.text);
+	if (config.fifoIgnore && !plan.ignores.some((ig) => ig.dir === "")) pipe(join(root, ".gitignore"));
 	return {
 		root,
 		search: plan.search === "" ? root : join(root, plan.search),
-		dispose: () => rmSync(base, { recursive: true, force: true }),
+		dispose: () => {
+			// A read still waiting on a pipe sees a writer come and go, so it ends.
+			for (const p of pipes) closeSync(openSync(p, constants.O_RDWR | constants.O_NONBLOCK));
+			rmSync(base, { recursive: true, force: true });
+		},
 	};
 }

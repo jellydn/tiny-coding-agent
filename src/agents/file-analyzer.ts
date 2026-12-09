@@ -50,7 +50,8 @@ export async function getFileCount(cwd: string): Promise<number> {
 		try {
 			const result = await registry.execute("glob", { pattern: `**/*${ext}`, path: cwd });
 			if (result.success && result.output) {
-				const files = result.output.split("\n").filter((f) => f.trim());
+				// Only path lines are files: the empty-result message, the truncation line, and skip notices are not.
+				const files = result.output.split("\n").filter((f) => f.startsWith("/") || /^[A-Za-z]:[\\/]/.test(f));
 				totalCount += files.length;
 			}
 		} catch {
