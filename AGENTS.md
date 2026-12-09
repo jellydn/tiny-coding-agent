@@ -215,7 +215,9 @@ optimization project.
   result they speak about. The model states the rule a user relies on,
   never the code's algorithm, even when the docs describe that algorithm.
   Give each law a calibration: a wrong answer the check must reject.
-- **Run the oracles only through the gap check, never Vitest alone.** It
+- **When you work on oracles, run them only through the gap check, never
+  Vitest alone.** CI runs `bun run test:oracles` (Vitest) as a plain
+  pass/fail check; that step is not oracle work and needs no gap check. It
   prints each test file's result first, then each gap as it is judged, and
   ends with one `oracle-gaps: done` line. A run
   can take minutes: start it in the background with output to a log at a
