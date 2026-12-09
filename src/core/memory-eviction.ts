@@ -87,11 +87,8 @@ export function shouldEvict(
  * Returns the ID of the evicted memory, or undefined if nothing was evicted.
  */
 export function evictOldest(memories: Map<string, Memory>, sortedIds: string[]): string | undefined {
-	if (sortedIds.length === 0) return undefined;
-	const lastIndex = sortedIds.length - 1;
-	const oldestId = sortedIds[lastIndex];
-	if (!oldestId) return undefined;
-	memories.delete(oldestId);
-	sortedIds.splice(lastIndex, 1);
+	// pop() returns undefined only for an empty array; "" is a real id and must be evicted too.
+	const oldestId = sortedIds.pop();
+	if (oldestId !== undefined) memories.delete(oldestId);
 	return oldestId;
 }

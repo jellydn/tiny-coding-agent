@@ -225,29 +225,42 @@ export class MemoryStore {
 
 		const file = StoredFileSchema.safeParse(parseJson(text));
 		const entries = file.success ? file.data.memories : [];
-		const loaded = entries.flatMap((entry) => {
-			const parsed = StoredMemorySchema.safeParse(entry);
-			if (!parsed.success) return [];
-			const m = parsed.data;
-			const lastAccessedAt = m.lastAccessedAt ?? m.createdAt;
-			return [{ ...m, lastAccessedAt, accessCount: m.accessCount ?? 0 } satisfies Memory];
-		});
+		const now = new Date().toISOString();
 		// Of two memories with one id, the more recently accessed one is kept (decision by Dung Huynh Duc, 2026-12-05).
-		for (const memory of loaded) {
-			const kept = this._memories.get(memory.id);
-			if (!kept || Date.parse(memory.lastAccessedAt) > Date.parse(kept.lastAccessedAt)) {
-				this._memories.set(memory.id, memory);
-			}
+		// Keyed by id, with the time as the file stores it, so the newest copy wins even among future times.
+		const fromFile = new Map<string, { stored: number; memory: Memory }>();
+		let adjusted = false;
+		for (const entry of entries) {
+			const parsed = StoredMemorySchema.safeParse(entry);
+			if (!parsed.success) continue;
+			const m = parsed.data;
+			const stored = m.lastAccessedAt ?? m.createdAt;
+			const kept = fromFile.get(m.id);
+			if (kept && Date.parse(stored) <= kept.stored) continue;
+			// A time after now is now, so the newest-first order and LRU eviction stay one rule
+			// (decision by Dung Huynh Duc, 2026-12-09); createdAt stays as the file has it.
+			const future = Date.parse(stored) > Date.parse(now);
+			adjusted ||= future;
+			const lastAccessedAt = future ? now : stored;
+			fromFile.set(m.id, {
+				stored: Date.parse(stored),
+				memory: { ...m, lastAccessedAt, accessCount: m.accessCount ?? 0 },
+			});
 		}
-		// Skipped entries and dropped duplicates are kept in a backup, never lost.
-		const dropped = !file.success || this._memories.size < entries.length;
+		// Skipped entries and dropped duplicates are kept in a backup, never lost. Counted on the file alone,
+		// so a memory added before the load finished cannot hide one.
+		const dropped = !file.success || fromFile.size < entries.length;
+		for (const { memory } of fromFile.values()) this._memories.set(memory.id, memory);
 		this._sortedIds = [...this._memories.values()]
 			.sort((a, b) => Date.parse(b.lastAccessedAt) - Date.parse(a.lastAccessedAt))
 			.map((m) => m.id);
 		// A file saved under larger limits is trimmed to these, oldest first.
+		const held = this._memories.size;
 		this._evictIfNeeded();
 
 		if (dropped) await this._moveAside(filePath);
+		// The file must hold what the store holds within the save delay: a trim or a time set to now changed it.
+		else if (adjusted || this._memories.size < held) this._scheduleSave();
 	}
 
 	/**

@@ -21,7 +21,7 @@ export type Op =
 export interface FileMemory {
 	readonly word: Word;
 	readonly category: Category;
-	/** Seconds before the clock's start; equal ages tie. */
+	/** Seconds before the clock's start; equal ages tie; a negative age is a time in the future. */
 	readonly age: number;
 	readonly count: number;
 	readonly pad: number;
@@ -64,6 +64,10 @@ export interface History {
 	readonly damage: Damage;
 	/** The first store is opened with `autoLoad: false`, an option a caller once could pass; it must still load the file. */
 	readonly autoLoadOff: boolean;
+	/** An add called right after the store is made, before its load finishes. */
+	readonly early: { readonly word: Word; readonly category: Category; readonly pad: number } | null;
+	/** The first file memory has the empty string as its id, which the file format allows. */
+	readonly blankId: boolean;
 }
 
 export type Reload = "none" | "close" | "wait";
@@ -84,7 +88,7 @@ const op: fc.Arbitrary<Op> = fc.oneof(
 export const historyArb: fc.Arbitrary<History> = fc.record({
 	max: fc.integer({ min: 1, max: 4 }),
 	tokens: fc.constantFrom(0, 0, 0, 4, 8, 12, 20),
-	file: fc.array(fc.record({ word, category, age: fc.nat({ max: 3 }), count: fc.nat({ max: 3 }), pad }), {
+	file: fc.array(fc.record({ word, category, age: fc.integer({ min: -2, max: 3 }), count: fc.nat({ max: 3 }), pad }), {
 		maxLength: 5,
 	}),
 	ops: fc.array(op, { maxLength: 10 }),
@@ -111,6 +115,8 @@ export const historyArb: fc.Arbitrary<History> = fc.record({
 		{ weight: 1, arbitrary: fc.record({ kind: fc.constant("locked" as const) }) }
 	),
 	autoLoadOff: fc.constantFrom(false, false, false, false, false, true),
+	early: fc.option(fc.record({ word, category, pad }), { freq: 4 }),
+	blankId: fc.constantFrom(false, false, false, true),
 });
 
 // ---------------------------------------------------------------------------
@@ -137,7 +143,7 @@ export interface Plan {
 	readonly max: number;
 	readonly tokens: number | undefined;
 	readonly file: ReadonlyArray<PlannedFileMemory>;
-	/** The first action is always `load`. */
+	/** `load` comes first, or second after an add called before the load finishes. */
 	readonly actions: ReadonlyArray<Action>;
 	readonly reload: Reload;
 	/** A duplicate names a file memory by index; with no file memories there is none. */
@@ -154,13 +160,17 @@ export function resolve(history: History): Plan {
 		return c;
 	};
 	const file = history.file.map((m, i) => ({
-		id: `file${i}`,
+		id: i === 0 && history.blankId ? "" : `file${i}`,
 		content: name(m.word, m.pad),
 		category: m.category,
 		t: 0 - 1000 * m.age, // not -0 for age 0
 		count: m.count,
 	}));
-	const actions: Action[] = [{ k: "load" }];
+	// The early add runs at the start, as the load does; get and remove pick it like any other memory.
+	const actions: Action[] = [];
+	const { early } = history;
+	if (early) actions.push({ k: "add", content: name(early.word, early.pad), category: early.category, at: 0 });
+	actions.push({ k: "load" });
 	for (const o of history.ops) {
 		const at = actions.length;
 		if (o.k === "add") actions.push({ k: "add", content: name(o.word, o.pad), category: o.category, at });
@@ -270,15 +280,18 @@ export function step(state: State, action: Action, plan: Plan): Outcome[] {
 		case "load": {
 			// Loading trims to the limits, as an add would (decision by Dung Huynh Duc (GitHub jellydn), 2026-12-05).
 			// A cut-off file loads nothing; a folder cannot be read. Bad entries and older duplicates are skipped.
+			// Memories added before the load finished stay. The load runs at time 0, so a file memory accessed
+			// later is accessed now: the order and LRU laws stay one (decision by Dung Huynh Duc (GitHub jellydn),
+			// 2026-12-09); its createdAt stays as the file has it.
 			const unreadable = plan.damage.kind === "truncate" || cannotRead(plan);
 			const loaded = (unreadable ? [] : plan.file).map(({ content, category, t, count }) => ({
 				content,
 				category,
-				t,
+				t: Math.min(t, 0),
 				count,
 				created: t,
 			}));
-			return evict(loaded, plan).map((s) => ({ state: s, ret: null }));
+			return evict([...state, ...loaded], plan).map((s) => ({ state: s, ret: null }));
 		}
 		case "add": {
 			const added = [

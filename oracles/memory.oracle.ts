@@ -46,13 +46,17 @@
  * Huynh Duc (GitHub jellydn), 2026-12-05: the round trip keeps createdAt),
  * and a file the store could not fully load is kept byte for byte beside it
  * (decision by Dung Huynh Duc (GitHub jellydn), 2026-12-05: move it aside,
- * skip bad entries, keep the newest of two memories with one id).
+ * skip bad entries, keep the newest of two memories with one id). A file
+ * memory whose `lastAccessedAt` is after the load is loaded as accessed at
+ * the load, so the order and the LRU laws stay one (decision by Dung Huynh
+ * Duc (GitHub jellydn), 2026-12-09).
  * No error: no valid call throws, whatever the file holds. When several memories tie for least
  * recent, as after `touchAll`, any of them may be evicted, and tied
  * memories may come in any order.
  *
  * How the oracle knows. Histories are a file of up to five memories (with
- * ages that can tie), sometimes damaged: cut off, with an entry the store
+ * ages that can tie or lie in the future, and an id that can be empty), an
+ * add that can run before the load finishes, sometimes damaged: cut off, with an entry the store
  * cannot read, with an older copy of a memory's id, write-only (mode 200),
  * or a folder instead, `maxMemories` 1 to 4, an optional token limit, up to
  * ten calls, and sometimes a reload: after close(), or once the debounced
@@ -187,7 +191,8 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 	const clock = useOracleClock();
 	const ids = new Map<string, string>();
 	const options = { filePath, maxMemories: plan.max, maxMemoryTokens: plan.tokens };
-	const open = () => new MemoryStore(options);
+	// The reload uses the default limits, so it shows every memory the file holds, not a trimmed view.
+	const open = () => new MemoryStore({ filePath });
 	try {
 		vi.setSystemTime(BASE);
 		for (const m of plan.file) ids.set(m.content, m.id);
@@ -466,6 +471,18 @@ function states(plan: Plan): string[] {
 		out.add("debounced save of a moved-aside file's good entries");
 	if (plan.reload !== "none" && state.length > 1) out.add("reload of several memories");
 	if (plan.reload === "wait" && plan.actions.length > 1 && state.length > 0) out.add("reload after the debounced save");
+	const early = plan.actions[0]?.k === "add";
+	if (early && plan.file.length > 0) out.add("add before the load finishes");
+	if (early && (d.kind === "badEntry" || d.kind === "duplicate")) out.add("add before the load of a damaged file");
+	const loadable = !cannotRead(plan) && d.kind !== "truncate";
+	if (loadable && plan.file.some((m) => m.t > 0) && plan.actions.some((a) => a.k === "add" && a.at > 0))
+		out.add("add after a memory dated in the future loads");
+	if (loadable && plan.reload === "wait" && !firstChange && plan.file.some((m) => m.t > 0))
+		out.add("debounced save of a future time set to now");
+	if (loadable && plan.file.some((m) => m.id === "") && plan.file.length > plan.max)
+		out.add("empty id in a trimmed file");
+	if (plan.reload === "wait" && d.kind === "none" && !firstChange && !early && plan.file.length > plan.max)
+		out.add("debounced save of a load-time trim");
 	return [...out];
 }
 
@@ -485,6 +502,8 @@ const base = (h: History, extra: Partial<History>): History => ({
 	reload: "none",
 	damage: { kind: "none" },
 	autoLoadOff: false,
+	early: null,
+	blankId: false,
 	...extra,
 });
 
@@ -661,6 +680,74 @@ const constructed = [
 			base(h, { max: 4, reload: "close", file: twoInFile, autoLoadOff: true, ops: [add("gamma")] }),
 	},
 	{
+		// An add while the load still reads a file with a bad entry: the entry must still be kept in a backup.
+		name: "add during a damaged load",
+		enters: ["add before the load finishes", "add before the load of a damaged file", "bad entry among good ones"],
+		build: (h: History): History =>
+			base(h, {
+				max: 4,
+				reload: "close",
+				file: twoInFile,
+				damage: { kind: "badEntry", entry: 2, at: 1 },
+				early: { word: "gamma", category: "user", pad: 0 },
+				ops: [],
+			}),
+	},
+	{
+		// A file memory dated two seconds ahead, then two adds: the file memory must not stay first.
+		name: "future memory",
+		enters: ["add after a memory dated in the future loads"],
+		build: (h: History): History =>
+			base(h, {
+				max: 4,
+				file: [{ word: "alpha", category: "user", age: -2, count: 0, pad: 0 }],
+				ops: [add("beta"), add("gamma")],
+			}),
+	},
+	{
+		// The same memory and no calls: the store holds it as accessed now, and the file must say so.
+		name: "future memory saved",
+		enters: ["debounced save of a future time set to now"],
+		build: (h: History): History =>
+			base(h, {
+				max: 4,
+				reload: "wait",
+				file: [{ word: "alpha", category: "user", age: -2, count: 0, pad: 0 }],
+				ops: [],
+			}),
+	},
+	{
+		// Room for one; the older file memory has the id "": loading must evict it and finish.
+		name: "empty id trimmed",
+		enters: ["empty id in a trimmed file", "file over the limits"],
+		build: (h: History): History =>
+			base(h, {
+				max: 1,
+				blankId: true,
+				file: [
+					{ word: "alpha", category: "user", age: 3, count: 0, pad: 0 },
+					{ word: "beta", category: "user", age: 1, count: 0, pad: 0 },
+				],
+				ops: [],
+			}),
+	},
+	{
+		// Three file memories, room for two, no calls: the trim itself must reach the file within the delay.
+		name: "trim saved",
+		enters: ["debounced save of a load-time trim", "file over the limits"],
+		build: (h: History): History =>
+			base(h, {
+				max: 2,
+				reload: "wait",
+				file: [
+					{ word: "alpha", category: "user", age: 3, count: 0, pad: 0 },
+					{ word: "beta", category: "user", age: 1, count: 2, pad: 0 },
+					{ word: "gamma", category: "user", age: 2, count: 0, pad: 0 },
+				],
+				ops: [],
+			}),
+	},
+	{
 		// A folder at the path: the store works, saves nothing, and leaves the folder.
 		name: "folder",
 		enters: ["folder at the memory path"],
@@ -691,6 +778,12 @@ const STATES = [
 	"remove of a memory not held",
 	"unreadable file at the memory path",
 	"autoLoad: false over a file",
+	"add before the load finishes",
+	"add before the load of a damaged file",
+	"add after a memory dated in the future loads",
+	"debounced save of a future time set to now",
+	"empty id in a trimmed file",
+	"debounced save of a load-time trim",
 ];
 
 const shared = {
@@ -852,7 +945,7 @@ oracleProperty({
 		authority:
 			"docs/adr/008-memory-system.md, Session vs Persistent Memory: persistent memories last 'Until evicted'; decision by Dung Huynh Duc (GitHub jellydn), 2026-12-05: every change reaches the file within the 100 ms save delay; decision by Dung Huynh Duc (GitHub jellydn), 2026-12-05: the round trip keeps createdAt; decision by Dung Huynh Duc (GitHub jellydn), 2026-12-05: a corrupt file is moved aside, bad entries are skipped, and of two memories with one id the newest is kept.",
 		limits:
-			"The reloaded store has the same limits; the file is not edited between close and load. A write-only file stands for any file the store may not read. Not covered for now (Decision by Dung Huynh Duc (GitHub jellydn), 2026-12-06): writes after close(), the file's version and updatedAt fields, entries without lastAccessedAt or accessCount, and duplicates with equal times.",
+			"The reloaded store has the default limits, so it shows every memory the file holds; the file is not edited between close and load. A write-only file stands for any file the store may not read. Not covered for now (Decision by Dung Huynh Duc (GitHub jellydn), 2026-12-06): writes after close(), the file's version and updatedAt fields, entries without lastAccessedAt or accessCount, and duplicates with equal times.",
 	},
 	check: checkFor(ROUND_TRIP),
 	calibrations: [
