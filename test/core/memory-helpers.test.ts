@@ -8,7 +8,7 @@ import { type Memory, MemoryStore } from "../../src/core/memory.js";
 describe("MemoryStore", () => {
 	describe("add()", () => {
 		it("should add a memory with default user category", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 			const memory = store.add("test content");
 
 			expect(memory.content).toBe("test content");
@@ -19,7 +19,7 @@ describe("MemoryStore", () => {
 		});
 
 		it("should add memories with specified category", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 
 			const userMem = store.add("user memory", "user");
 			const projectMem = store.add("project memory", "project");
@@ -31,7 +31,7 @@ describe("MemoryStore", () => {
 		});
 
 		it("should store memories that can be retrieved via list()", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 			store.add("first memory");
 			store.add("second memory");
 
@@ -45,7 +45,7 @@ describe("MemoryStore", () => {
 
 	describe("get()", () => {
 		it("should retrieve an existing memory by id", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 			const added = store.add("test content");
 			const retrieved = store.get(added.id);
 
@@ -54,14 +54,14 @@ describe("MemoryStore", () => {
 		});
 
 		it("should return undefined for non-existent id", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 			const result = store.get("non-existent-id");
 
 			expect(result).toBeUndefined();
 		});
 
 		it("should update lastAccessedAt and accessCount on retrieval", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 			const added = store.add("test content");
 			const memory = store.get(added.id);
 
@@ -73,7 +73,7 @@ describe("MemoryStore", () => {
 
 	describe("remove()", () => {
 		it("should remove an existing memory", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 			const memory = store.add("test content");
 			expect(store.count()).toBe(1);
 
@@ -85,7 +85,7 @@ describe("MemoryStore", () => {
 		});
 
 		it("should return false when removing non-existent memory", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 
 			const removed = store.remove("non-existent-id");
 
@@ -95,7 +95,7 @@ describe("MemoryStore", () => {
 
 	describe("clear()", () => {
 		it("should remove all memories", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 			store.add("memory 1");
 			store.add("memory 2");
 			store.add("memory 3");
@@ -109,7 +109,7 @@ describe("MemoryStore", () => {
 
 	describe("count()", () => {
 		it("should return the number of stored memories", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 			expect(store.count()).toBe(0);
 
 			store.add("first");
@@ -125,7 +125,7 @@ describe("MemoryStore", () => {
 
 	describe("listByCategory()", () => {
 		it("should return only memories of specified category", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 			store.add("user1", "user");
 			store.add("user2", "user");
 			store.add("project1", "project");
@@ -142,7 +142,7 @@ describe("MemoryStore", () => {
 
 	describe("findRelevant()", () => {
 		it("should find memories matching query words", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 			store.add("TypeScript is great");
 			store.add("Python is cool too");
 			store.add("Rust programming language");
@@ -154,7 +154,7 @@ describe("MemoryStore", () => {
 		});
 
 		it("should prioritize memories by word match count", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 			store.add("JavaScript test code"); // 2 matches
 			store.add("JavaScript and TypeScript"); // 2 matches
 			store.add("Only JavaScript"); // 1 match
@@ -166,7 +166,7 @@ describe("MemoryStore", () => {
 		});
 
 		it("should return limited results", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 			for (let i = 0; i < 10; i++) {
 				store.add(`memory ${i} test`);
 			}
@@ -177,7 +177,7 @@ describe("MemoryStore", () => {
 		});
 
 		it("should apply category multipliers to scoring", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 			store.add("project config", "project"); // multiplier 1.5
 			store.add("user preference", "user"); // multiplier 1
 
@@ -190,7 +190,7 @@ describe("MemoryStore", () => {
 
 	describe("toContextString()", () => {
 		it("should return empty string when no memories", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 
 			const result = store.toContextString();
 
@@ -198,7 +198,7 @@ describe("MemoryStore", () => {
 		});
 
 		it("should format memories as context list", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 			store.add("remember this", "user");
 			store.add("project setting", "project");
 
@@ -212,7 +212,7 @@ describe("MemoryStore", () => {
 
 	describe("eviction", () => {
 		it("should evict oldest memories when max limit exceeded", () => {
-			const store = new MemoryStore({ autoLoad: false, maxMemories: 3 });
+			const store = new MemoryStore({ maxMemories: 3 });
 			store.add("memory 1");
 			store.add("memory 2");
 			store.add("memory 3");
@@ -228,7 +228,7 @@ describe("MemoryStore", () => {
 		});
 
 		it("should evict by token limit when configured", () => {
-			const store = new MemoryStore({ autoLoad: false, maxMemories: 100, maxMemoryTokens: 50 });
+			const store = new MemoryStore({ maxMemories: 100, maxMemoryTokens: 50 });
 			store.add("short"); // ~1 token
 			store.add("a".repeat(100)); // more tokens
 			store.add("b".repeat(200)); // even more tokens
@@ -257,7 +257,7 @@ describe("MemoryStore", () => {
 
 			// Create store and add memories
 			{
-				const store = new MemoryStore({ filePath, autoLoad: false });
+				const store = new MemoryStore({ filePath });
 				store.add("saved memory 1");
 				store.add("saved memory 2");
 				await store.flush();
@@ -266,7 +266,7 @@ describe("MemoryStore", () => {
 
 			// Load from file
 			{
-				const store = new MemoryStore({ filePath, autoLoad: true });
+				const store = new MemoryStore({ filePath });
 				await store.init();
 				expect(store.count()).toBe(2);
 				const contents = store
@@ -285,7 +285,7 @@ describe("MemoryStore", () => {
 			writeFileSync(filePath, "not valid json", "utf-8");
 
 			// Should not throw, should continue with empty store
-			const store = new MemoryStore({ filePath, autoLoad: true });
+			const store = new MemoryStore({ filePath });
 
 			expect(store.count()).toBe(0);
 		});
@@ -293,7 +293,7 @@ describe("MemoryStore", () => {
 
 	describe("signal handlers", () => {
 		it("should register and remove signal handlers", () => {
-			const store = new MemoryStore({ autoLoad: false });
+			const store = new MemoryStore();
 			store.registerSignalHandlers();
 			expect(store.signalHandlersRegistered).toBe(true);
 

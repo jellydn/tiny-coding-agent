@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
 import * as fs from "node:fs/promises";
+import { z } from "zod";
 import type { Memory, MemoryCategory, MemoryStoreOptions } from "./memory-eviction.js";
 import {
 	countMemoryTokens,
@@ -13,6 +13,26 @@ import { signalHandlerManager } from "./signal-handler-manager.js";
 export type { ContextStats, Memory, MemoryCategory, MemoryStoreOptions } from "./memory-eviction.js";
 
 const SAVE_DEBOUNCE_MS = 100;
+
+const isoDate = z.string().refine((s) => !Number.isNaN(Date.parse(s)));
+/** One memory as the file stores it; an entry that does not match is skipped on load. */
+const StoredMemorySchema = z.object({
+	id: z.string(),
+	content: z.string(),
+	category: z.enum(["user", "project", "codebase"]),
+	createdAt: isoDate,
+	lastAccessedAt: isoDate.optional(),
+	accessCount: z.number().int().nonnegative().optional(),
+});
+const StoredFileSchema = z.object({ memories: z.array(z.unknown()) });
+
+const parseJson = (text: string): unknown => {
+	try {
+		return JSON.parse(text);
+	} catch {
+		return undefined;
+	}
+};
 
 export class MemoryStore {
 	private _memories: Map<string, Memory> = new Map();
@@ -32,12 +52,8 @@ export class MemoryStore {
 		this._maxMemories = Math.max(1, options.maxMemories ?? 100);
 		this._maxMemoryTokens = options.maxMemoryTokens;
 
-		if (options.autoLoad !== false && this._filePath && existsSync(this._filePath)) {
-			this._initPromise = this._load().catch((err) => {
-				console.error(`[MemoryStore] Failed to load memories: ${err}`);
-				console.error("[MemoryStore] Continuing with empty memory store");
-			});
-		}
+		// _load handles every failure itself (a missing, unreadable, or corrupt file), so it never rejects.
+		if (this._filePath) this._initPromise = this._load(this._filePath);
 	}
 
 	async init(): Promise<void> {
@@ -56,18 +72,7 @@ export class MemoryStore {
 		};
 
 		this._memories.set(memory.id, memory);
-		const newTime = new Date(memory.lastAccessedAt).getTime();
-		let insertIndex = this._sortedIds.length;
-		for (let i = 0; i < this._sortedIds.length; i++) {
-			const existingId = this._sortedIds[i];
-			if (!existingId) continue;
-			const existingTime = new Date(this._memories.get(existingId)?.lastAccessedAt ?? "").getTime();
-			if (existingTime <= newTime) {
-				insertIndex = i;
-				break;
-			}
-		}
-		this._sortedIds.splice(insertIndex, 0, memory.id);
+		this._sortedIds.unshift(memory.id);
 		this._evictIfNeeded();
 		this._scheduleSave();
 
@@ -76,61 +81,23 @@ export class MemoryStore {
 
 	get(id: string): Memory | undefined {
 		const memory = this._memories.get(id);
-		if (!memory) return undefined;
-
-		memory.lastAccessedAt = new Date().toISOString();
-		memory.accessCount++;
-		this._updateSortedPosition(id);
-		this._scheduleSave();
-
+		if (memory) this._touch(memory);
 		return memory;
 	}
 
-	private _updateSortedPosition(id: string): void {
-		const memory = this._memories.get(id);
-		if (!memory) return;
-
-		const newTime = new Date(memory.lastAccessedAt).getTime();
-		const currentIndex = this._sortedIds.indexOf(id);
-		if (currentIndex <= 0) return;
-
-		const prevId = this._sortedIds[currentIndex - 1];
-		if (!prevId) return;
-
-		const prevTime = new Date(this._memories.get(prevId)?.lastAccessedAt ?? "").getTime();
-		if (newTime <= prevTime) return;
-
-		this._sortedIds.splice(currentIndex, 1);
-		let insertIndex = currentIndex - 1;
-		while (insertIndex > 0) {
-			const checkId = this._sortedIds[insertIndex - 1];
-			if (!checkId) break;
-			const checkTime = new Date(this._memories.get(checkId)?.lastAccessedAt ?? "").getTime();
-			if (checkTime < newTime) break;
-			insertIndex--;
-		}
-		this._sortedIds.splice(insertIndex, 0, id);
+	/** Marks a memory as accessed now: the newest, so it moves to the front of the recency order, and is saved. */
+	private _touch(memory: Memory): void {
+		memory.lastAccessedAt = new Date().toISOString();
+		memory.accessCount++;
+		// Every held memory is in the recency order.
+		this._sortedIds.splice(this._sortedIds.indexOf(memory.id), 1);
+		this._sortedIds.unshift(memory.id);
+		this._scheduleSave();
 	}
 
 	list(): Memory[] {
-		const result: Memory[] = [];
-		const missingIds: string[] = [];
-
-		for (const id of this._sortedIds) {
-			const memory = this._memories.get(id);
-			if (memory) {
-				result.push(memory);
-			} else {
-				missingIds.push(id);
-			}
-		}
-
-		if (missingIds.length > 0) {
-			console.warn(`[MemoryStore] Found ${missingIds.length} corrupted memory entry(s) in sorted index. Cleaning up.`);
-			this._sortedIds = this._sortedIds.filter((id) => this._memories.has(id));
-		}
-
-		return result;
+		// Every mutation updates _memories and _sortedIds together, so each id has its memory.
+		return this._sortedIds.map((id) => this._memories.get(id) as Memory);
 	}
 
 	touchAll(): void {
@@ -148,15 +115,10 @@ export class MemoryStore {
 	}
 
 	remove(id: string): boolean {
-		const removed = this._memories.delete(id);
-		if (removed) {
-			const index = this._sortedIds.indexOf(id);
-			if (index >= 0) {
-				this._sortedIds.splice(index, 1);
-			}
-			this._scheduleSave();
-		}
-		return removed;
+		if (!this._memories.delete(id)) return false;
+		this._sortedIds.splice(this._sortedIds.indexOf(id), 1);
+		this._scheduleSave();
+		return true;
 	}
 
 	clear(): void {
@@ -198,17 +160,10 @@ export class MemoryStore {
 
 		scored.sort((a, b) => b.score - a.score);
 
-		const results = scored.slice(0, maxResults).map((s) => {
-			s.memory.lastAccessedAt = new Date().toISOString();
-			s.memory.accessCount++;
+		return scored.slice(0, maxResults).map((s) => {
+			this._touch(s.memory);
 			return s.memory;
 		});
-
-		if (results.length > 0) {
-			this._scheduleSave();
-		}
-
-		return results;
 	}
 
 	toContextString(): string {
@@ -229,10 +184,8 @@ export class MemoryStore {
 	}
 
 	async flush(): Promise<void> {
-		if (this._saveTimeout) {
-			clearTimeout(this._saveTimeout);
-			this._saveTimeout = undefined;
-		}
+		clearTimeout(this._saveTimeout);
+		this._saveTimeout = undefined;
 		await this._save();
 	}
 
@@ -258,52 +211,71 @@ export class MemoryStore {
 		}, SAVE_DEBOUNCE_MS);
 	}
 
-	private async _load(): Promise<void> {
-		if (!this._filePath) return;
-
+	private async _load(filePath: string): Promise<void> {
+		let text: string;
 		try {
-			await fs.access(this._filePath);
-		} catch {
+			text = await fs.readFile(filePath, "utf-8");
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+			// A file the store cannot read must not be replaced by the next save.
+			console.warn(`[MemoryStore] Cannot read ${filePath}: ${err}. Memories of this session will not be saved.`);
+			this._filePath = undefined;
 			return;
 		}
 
-		try {
-			const content = await fs.readFile(this._filePath, "utf-8");
-			const data = JSON.parse(content);
-			const memories:
-				| Array<{
-						id: string;
-						content: string;
-						category: string;
-						createdAt: string;
-						lastAccessedAt?: string;
-						accessCount?: number;
-				  }>
-				| undefined = data.memories;
+		const file = StoredFileSchema.safeParse(parseJson(text));
+		const entries = file.success ? file.data.memories : [];
+		const now = new Date().toISOString();
+		// Of two memories with one id, the more recently accessed one is kept (decision by Dung Huynh Duc, 2026-12-05).
+		// Keyed by id, with the time as the file stores it, so the newest copy wins even among future times.
+		const fromFile = new Map<string, { stored: number; memory: Memory }>();
+		let adjusted = false;
+		for (const entry of entries) {
+			const parsed = StoredMemorySchema.safeParse(entry);
+			if (!parsed.success) continue;
+			const m = parsed.data;
+			const stored = m.lastAccessedAt ?? m.createdAt;
+			const kept = fromFile.get(m.id);
+			if (kept && Date.parse(stored) <= kept.stored) continue;
+			// A time after now is now, so the newest-first order and LRU eviction stay one rule
+			// (decision by Dung Huynh Duc, 2026-12-09); createdAt stays as the file has it.
+			const future = Date.parse(stored) > Date.parse(now);
+			adjusted ||= future;
+			const lastAccessedAt = future ? now : stored;
+			fromFile.set(m.id, {
+				stored: Date.parse(stored),
+				memory: { ...m, lastAccessedAt, accessCount: m.accessCount ?? 0 },
+			});
+		}
+		// Skipped entries and dropped duplicates are kept in a backup, never lost. Counted on the file alone,
+		// so a memory added before the load finished cannot hide one.
+		const dropped = !file.success || fromFile.size < entries.length;
+		for (const { memory } of fromFile.values()) this._memories.set(memory.id, memory);
+		this._sortedIds = [...this._memories.values()]
+			.sort((a, b) => Date.parse(b.lastAccessedAt) - Date.parse(a.lastAccessedAt))
+			.map((m) => m.id);
+		// A file saved under larger limits is trimmed to these, oldest first.
+		const held = this._memories.size;
+		this._evictIfNeeded();
 
-			if (memories && Array.isArray(memories)) {
-				for (const m of memories) {
-					const memory: Memory = {
-						id: m.id,
-						content: m.content,
-						category: m.category as MemoryCategory,
-						createdAt: m.createdAt,
-						lastAccessedAt: m.lastAccessedAt ?? m.createdAt,
-						accessCount: m.accessCount ?? 0,
-					};
-					this._memories.set(m.id, memory);
-					this._sortedIds.push(m.id);
-				}
-				// Sort once after loading all memories
-				this._sortedIds.sort((a, b) => {
-					const timeA = new Date(this._memories.get(a)?.lastAccessedAt ?? "").getTime();
-					const timeB = new Date(this._memories.get(b)?.lastAccessedAt ?? "").getTime();
-					return timeB - timeA; // Descending
-				});
-			}
+		if (dropped) await this._moveAside(filePath);
+		// The file must hold what the store holds within the save delay: a trim or a time set to now changed it.
+		else if (adjusted || this._memories.size < held) this._scheduleSave();
+	}
+
+	/**
+	 * Keeps a file the store could not fully read: renames it to
+	 * `<file>.corrupt-<time>`, and saves what it did read to a new file.
+	 */
+	private async _moveAside(filePath: string): Promise<void> {
+		const backup = `${filePath}.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+		try {
+			await fs.rename(filePath, backup);
+			console.warn(`[MemoryStore] ${filePath} has entries the store cannot read. It was moved to ${backup}.`);
+			this._scheduleSave();
 		} catch (err) {
-			console.error(`[MemoryStore] Failed to load memories from ${this._filePath}: ${err}`);
-			console.warn("[MemoryStore] Continuing with empty memory store. Your memory file may be corrupted.");
+			console.warn(`[MemoryStore] Cannot move ${filePath} aside: ${err}. Memories of this session will not be saved.`);
+			this._filePath = undefined;
 		}
 	}
 

@@ -14,98 +14,115 @@ export const MAX_RESULTS = 100;
 /** Maximum line length before truncating output lines. */
 export const MAX_LINE_LENGTH = 200;
 
-/** Compiled-glob cache keyed by pattern so repeated matches skip regex rebuilds. */
-const globRegexCache = new Map<string, RegExp>();
+/** The results of one search: the first MAX_RESULTS it found, kept, and how many more it found. */
+export class ResultList {
+	readonly shown: string[] = [];
+	more = 0;
 
-/**
- * Format search results with truncation when they exceed the limit.
- */
-export function formatResults(results: string[], maxResults: number = MAX_RESULTS): string {
-	if (results.length === 0) {
-		return "No matching files found.";
+	add(result: string): void {
+		if (this.shown.length < MAX_RESULTS) this.shown.push(result);
+		else this.more++;
 	}
+}
 
-	const truncated = results.length > maxResults;
-	const output = results.slice(0, maxResults).join("\n");
+/** The shown results, then the exact number left out. */
+export function formatResults(results: ResultList): string {
+	const output = results.shown.join("\n");
+	return results.more > 0 ? `${output}\n\n... (${results.more} more results truncated)` : output;
+}
 
-	return truncated ? `${output}\n\n... (${results.length - maxResults} more results truncated)` : output;
+/** Names each path a search could not read, one line each after the results, so the model sees it. */
+export function formatSkipped(skipped: string[]): string {
+	return skipped.length > 0 ? `\n\n${skipped.map((p) => `Skipped (permission denied): ${p}`).join("\n")}` : "";
 }
 
 /**
- * Build a standard not-found error result for search tools.
+ * The error result of a failed grep or glob. The walk fails only with
+ * ENOENT ("Path not found") or EACCES ("Permission denied"), so these two
+ * messages are the whole set. Shared by grep and glob so both tools report
+ * errors the same way.
  */
-function formatNotFound(path?: string): string {
-	return `Path not found: ${path ?? "(unknown)"}`;
+export function formatSearchError(err: unknown, searchPath: string): { success: false; error: string } {
+	const missing = (err as NodeJS.ErrnoException).code === "ENOENT";
+	return { success: false, error: `${missing ? "Path not found" : "Permission denied"}: ${searchPath}` };
+}
+
+/** The most patterns a glob's braces may stand for; each group multiplies them. */
+export const MAX_BRACE_PATTERNS = 1024;
+
+/**
+ * `{a,b}` stands for each alternative in turn; `src/*.{ts,tsx}` is `src/*.ts` or `src/*.tsx`. Throws a
+ * RangeError, before expanding, when the groups stand for more than MAX_BRACE_PATTERNS patterns.
+ */
+function expandBraces(pattern: string): string[] {
+	const count = [...pattern.matchAll(/\{([^{}]*)\}/g)].reduce((n, m) => n * (m[1] as string).split(",").length, 1);
+	if (count > MAX_BRACE_PATTERNS)
+		throw new RangeError(`Too many brace alternatives (more than ${MAX_BRACE_PATTERNS}): ${pattern}`);
+	const expand = (p: string): string[] => {
+		const m = /\{([^{}]*)\}/.exec(p);
+		if (!m) return [p];
+		const before = p.slice(0, m.index);
+		const after = p.slice(m.index + m[0].length);
+		return (m[1] as string).split(",").flatMap((alt) => expand(before + alt + after));
+	};
+	return expand(pattern);
+}
+
+const escapeRegex = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+
+/** A set's text as a regex class body: `x-y` is a range (one with x after y holds nothing), any other character itself. */
+function setSource(set: string): string {
+	let out = "";
+	for (let i = 0; i < set.length; i++) {
+		const lo = set[i] as string;
+		const hi = set[i + 2];
+		if (set[i + 1] === "-" && hi !== undefined) {
+			if (lo <= hi) out += `${escapeRegex(lo)}-${escapeRegex(hi)}`;
+			i += 2;
+		} else out += escapeRegex(lo);
+	}
+	return out;
+}
+
+/** One path segment: `*` any run, `?` one character, `[ab]` or `[!a]` one character of a set, anything else itself. */
+function segmentSource(segment: string): string {
+	let out = "";
+	for (let i = 0; i < segment.length; i++) {
+		const c = segment[i] as string;
+		const end = c === "[" ? segment.indexOf("]", i + 1) : -1;
+		if (c === "*") out += "[^/]*";
+		else if (c === "?") out += "[^/]";
+		else if (end !== -1) {
+			const negated = segment[i + 1] === "!";
+			const body = setSource(segment.slice(negated ? i + 2 : i + 1, end));
+			out += negated ? `[^/${body}]` : body === "" ? "(?!)" : `[${body}]`;
+			i = end;
+		} else out += escapeRegex(c);
+	}
+	return out;
 }
 
 /**
- * Build a standard permission-denied error result for search tools.
+ * A glob as a regular expression over a `/`-separated path. A `**` segment
+ * stands for zero or more folders, or for one or more parts at the end, so
+ * `src/**` lists what is inside `src`. Case is exact.
  */
-function formatPermissionDenied(path?: string): string {
-	return `Permission denied: ${path ?? "(unknown)"}`;
+function globSource(pattern: string): string {
+	const segments = pattern.split("/");
+	return segments
+		.map((segment, i) => {
+			const last = i === segments.length - 1;
+			if (segment === "**") return last ? "[^/]+(?:/[^/]+)*" : "(?:[^/]+/)*";
+			return segmentSource(segment) + (last ? "" : "/");
+		})
+		.join("");
 }
 
 /**
- * Build a standard error result for a failed search tool execution, mapping
- * ENOENT/EACCES to their friendly messages and falling back to the generic
- * operation message. Shared by grep and glob so both tools report errors
- * consistently.
+ * Compiles a glob pattern once into a test for paths relative to the search
+ * folder; a search calls it once and tests every file with the result.
  */
-export function formatSearchError(
-	err: unknown,
-	searchPath: string | undefined,
-	operation: string
-): { success: false; error: string } {
-	const error = err as NodeJS.ErrnoException;
-	if (error.code === "ENOENT") {
-		return { success: false, error: formatNotFound(searchPath) };
-	}
-	if (error.code === "EACCES") {
-		return { success: false, error: formatPermissionDenied(searchPath) };
-	}
-	return { success: false, error: `${operation} failed: ${error.message}` };
-}
-
-/**
- * Check whether a filename matches a glob pattern.
- */
-export function matchesGlob(filename: string, pattern: string): boolean {
-	const normalizedPath = filename.split(path.sep).join("/");
-
-	let regex = globRegexCache.get(pattern);
-	if (!regex) {
-		// Replace "**" via a plain-text placeholder first so the "*" it
-		// expands to is not re-processed by the single-wildcard replacement
-		// below (which would turn "**/*.ts" into ".[^/]*/[^/]*\.ts" and
-		// break nested matches).
-		const regexPattern = pattern
-			.replace(/\*\*/g, "__GLOBSTAR__")
-			.replace(/\./g, "\\.")
-			.replace(/\*/g, "[^/]*")
-			.replace(/__GLOBSTAR__/g, ".*")
-			.replace(/\?/g, ".");
-
-		regex = new RegExp(`^${regexPattern}$`, "i");
-		globRegexCache.set(pattern, regex);
-	}
-
-	return regex.test(normalizedPath);
-}
-
-/**
- * Check whether the directory path could match a pattern.
- * Used to prune descending into non-matching directories.
- */
-export function shouldDescendIntoDir(pattern: string, dirPath: string): boolean {
-	const patternParts = pattern.split("/").filter((p) => p !== "**");
-	const dirParts = dirPath.split(path.sep);
-
-	for (let i = 0; i < dirParts.length && i < patternParts.length; i++) {
-		const patternPart = patternParts[i];
-		const dirPart = dirParts[i];
-		if (patternPart && dirPart && !matchesGlob(dirPart, patternPart)) {
-			return false;
-		}
-	}
-	return true;
+export function compileGlob(pattern: string): (filePath: string) => boolean {
+	const regex = new RegExp(`^(?:${expandBraces(pattern).map(globSource).join("|")})$`);
+	return (filePath) => regex.test(filePath.split(path.sep).join("/"));
 }

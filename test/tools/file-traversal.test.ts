@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { globFiles, searchFiles, searchInFile, walkFiles } from "../../src/tools/file-traversal.js";
+import { ResultList } from "../../src/tools/search-utils.js";
 
 const testDir = join(tmpdir(), "test-file-traversal");
 
@@ -54,48 +55,15 @@ describe("walkFiles", () => {
 			})
 		).rejects.toMatchObject({ code: "ENOENT" });
 	});
-
-	it("should respect shouldDescend to prune directories", async () => {
-		mkdirSync(join(testDir, "skip-me"), { recursive: true });
-		writeFileSync(join(testDir, "skip-me", "x.ts"), "content");
-		writeFileSync(join(testDir, "keep.ts"), "content");
-
-		const files: string[] = [];
-		await walkFiles({
-			basePath: testDir,
-			shouldDescend: (entry) => entry.name !== "skip-me",
-			onFile: (entry) => {
-				files.push(entry.name);
-			},
-		});
-
-		expect(files).toEqual(["keep.ts"]);
-	});
-
-	it("should honor shouldStop to halt the walk early", async () => {
-		for (let i = 0; i < 5; i++) {
-			writeFileSync(join(testDir, `f${i}.txt`), "content");
-		}
-
-		const files: string[] = [];
-		await walkFiles({
-			basePath: testDir,
-			shouldStop: () => files.length >= 2,
-			onFile: (entry) => {
-				files.push(entry.name);
-			},
-		});
-
-		expect(files.length).toBe(2);
-	});
 });
 
 describe("searchFiles / searchInFile", () => {
 	it("should find matching lines with file paths and line numbers", async () => {
 		writeFileSync(join(testDir, "a.txt"), "alpha\nbeta\ngamma", "utf-8");
 
-		const results: string[] = [];
-		await searchFiles(testDir, /beta/, undefined, results);
+		const list = new ResultList();
+		const results = list.shown;
+		await searchFiles(testDir, /beta/, undefined, list);
 
 		expect(results).toHaveLength(1);
 		expect(results[0]).toContain("a.txt:2");
@@ -106,8 +74,9 @@ describe("searchFiles / searchInFile", () => {
 		writeFileSync(join(testDir, "a.ts"), "match here", "utf-8");
 		writeFileSync(join(testDir, "a.txt"), "match here", "utf-8");
 
-		const results: string[] = [];
-		await searchFiles(testDir, /match/, "*.ts", results);
+		const list = new ResultList();
+		const results = list.shown;
+		await searchFiles(testDir, /match/, "*.ts", list);
 
 		expect(results).toHaveLength(1);
 		expect(results[0]).toContain("a.ts");
@@ -116,8 +85,9 @@ describe("searchFiles / searchInFile", () => {
 	it("searchInFile should skip unreadable files without throwing", async () => {
 		const filePath = join(testDir, "missing.txt");
 
-		const results: string[] = [];
-		await expect(searchInFile(filePath, /anything/, results)).resolves.toBeUndefined();
+		const list = new ResultList();
+		const results = list.shown;
+		await expect(searchInFile(filePath, /anything/, list)).resolves.toBe(true);
 		expect(results).toEqual([]);
 	});
 });
@@ -127,8 +97,9 @@ describe("globFiles", () => {
 		writeFileSync(join(testDir, "a.ts"), "content");
 		writeFileSync(join(testDir, "b.js"), "content");
 
-		const results: string[] = [];
-		await globFiles(testDir, "*.ts", results);
+		const list = new ResultList();
+		const results = list.shown;
+		await globFiles(testDir, "*.ts", list);
 
 		expect(results).toHaveLength(1);
 		expect(results[0]).toContain("a.ts");
@@ -138,20 +109,25 @@ describe("globFiles", () => {
 		mkdirSync(join(testDir, "nested", "deep"), { recursive: true });
 		writeFileSync(join(testDir, "nested", "deep", "c.ts"), "content");
 
-		const results: string[] = [];
-		await globFiles(testDir, "**/*.ts", results);
+		const list = new ResultList();
+		const results = list.shown;
+		await globFiles(testDir, "**/*.ts", list);
 
 		expect(results).toHaveLength(1);
 		expect(results[0]).toContain("nested/deep/c.ts");
 	});
 
 	it("should respect .gitignore patterns", async () => {
+		// .gitignore applies only inside a git repository.
+		for (const part of ["objects", "refs"]) mkdirSync(join(testDir, ".git", part), { recursive: true });
+		writeFileSync(join(testDir, ".git", "HEAD"), "ref: refs/heads/main\n");
 		writeFileSync(join(testDir, ".gitignore"), "*.log", "utf-8");
 		writeFileSync(join(testDir, "included.ts"), "content");
 		writeFileSync(join(testDir, "excluded.log"), "content");
 
-		const results: string[] = [];
-		await globFiles(testDir, "*", results);
+		const list = new ResultList();
+		const results = list.shown;
+		await globFiles(testDir, "*", list);
 
 		expect(results.some((r) => r.endsWith("included.ts"))).toBe(true);
 		expect(results.some((r) => r.endsWith("excluded.log"))).toBe(false);

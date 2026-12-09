@@ -67,6 +67,12 @@ jobs:
       - name: Run tests
         run: bun test
 
+      # The gitignore oracle builds files whose names differ only in case,
+      # which a case-insensitive macOS file system cannot hold.
+      - name: Run oracles
+        if: runner.os == 'Linux'
+        run: bun run test:oracles
+
   build:
     runs-on: ubuntu-latest
     needs: [lint, test]
